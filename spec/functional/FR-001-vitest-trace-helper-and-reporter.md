@@ -114,8 +114,7 @@ package cannot meet.
   from this package, so its JUnit report carries no `trace` property and
   `quoin evidence record --adapter junit` binds no criteria from it. The only runner
   this package supports is vitest. A repository that tests on `node:test` binds
-  criteria statically (quire-rs FR-051) and records evidence by a reporter or
-  post-processor of its own. The requirement is revisited by amendment when a
+  criteria statically (quire-rs FR-051) and records evidence by a reporter of its own that meets the FR-120 Emitter contract. The requirement is revisited by amendment when a
   `node:test` reporter is specified.
 - **Concurrent tests are unsupported.** `trace()` finds the running test through a
   module-level current-test slot that vitest sets before it awaits hooks and the

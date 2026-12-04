@@ -63,7 +63,8 @@ one. The contract a writer must meet is the Emitter contract (E-1..E-10) of
   `trace()` call to the reporter. Revisited by amendment when a channel is found.
 - **`node:test`.** Node's built-in runner (`node --test`) has no reporter from this
   package. Its JUnit report carries no `trace` property, so evidence from it binds no
-  criteria. vitest is the only supported runner.
+  criteria. vitest is the only supported runner. Revisited by amendment when a `node:test`
+  reporter is specified.
 - **Concurrent tests.** `trace()` throws in a concurrent test while emission is
   enabled; no call in one is attributed.
 - **Declaring ids at registration.** Only a call inside the test body is
