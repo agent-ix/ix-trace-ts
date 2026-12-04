@@ -26,7 +26,7 @@ The TypeScript package SHALL provide a typed `trace(...ids)` helper.
 While emission is enabled, the package's vitest reporter SHALL write the ids a test
 declared into the JUnit XML as the mark of [Quoin FR-120](ix://agent-ix/quoin/FR-120),
 under its Emitter contract (E-1..E-10). This requirement is the vitest binding of
-that contract. jest is recorded as unsupported (see Limits).
+that contract. jest and `node:test` are recorded as unsupported (see Limits).
 
 The static side is unchanged: quire-rs [FR-051](ix://agent-ix/quire-rs/FR-051) binds
 `trace("FR-001-AC-1")` from the syntax tree with no code executed.
@@ -110,6 +110,12 @@ package cannot meet.
   reporter an `AssertionResult` that has no user metadata field, so no channel
   carries a `trace()` call to the reporter. The requirement is revisited by
   amendment when a channel is identified.
+- **`node:test` is unsupported.** Node's built-in runner (`node --test`) has no reporter
+  from this package, so its JUnit report carries no `trace` property and
+  `quoin evidence record --adapter junit` binds no criteria from it. The only runner
+  this package supports is vitest. A repository that tests on `node:test` binds
+  criteria statically (quire-rs FR-051) and records evidence by a reporter of its own that meets the FR-120 Emitter contract. The requirement is revisited by amendment when a
+  `node:test` reporter is specified.
 - **Concurrent tests are unsupported.** `trace()` finds the running test through a
   module-level current-test slot that vitest sets before it awaits hooks and the
   concurrency limit, so with concurrent tests another test can overwrite the slot

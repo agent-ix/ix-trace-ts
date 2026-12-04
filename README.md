@@ -97,7 +97,7 @@ An id is id-shaped when it is a kind followed by hyphen-separated alphanumeric s
 
 The `TraceReporter` constructor takes an optional `{ outputFile }`, the path of the JUnit file. It defaults to vitest's `outputFile` config. When neither is set, the XML is printed to the log.
 
-With `QUIRE_TRACE_EMIT=1`, the reporter writes one `<testcase>` per test. `name` and `classname` are the title as written in source (for `it.each`, the template title), `file` is the test file's path relative to vitest's `root`, and each distinct id appears once in the `trace` property, comma-separated. jest is unsupported.
+With `QUIRE_TRACE_EMIT=1`, the reporter writes one `<testcase>` per test. `name` and `classname` are the title as written in source (for `it.each`, the template title), `file` is the test file's path relative to vitest's `root`, and each distinct id appears once in the `trace` property, comma-separated. jest and Node's `node:test` runner are unsupported; vitest is the only supported runner.
 
 ### Environment
 

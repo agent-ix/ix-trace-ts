@@ -53,7 +53,7 @@ one. The contract a writer must meet is the Emitter contract (E-1..E-10) of
   function carries to declare the ids it implements, returning every declaration
   unchanged and importing no test runner, from a package root that exports it alone,
   with `trace` and the reporter on the `/vitest` subpath.
-- The package's stated limits: jest unsupported, concurrent tests unsupported,
+- The package's stated limits: jest and `node:test` unsupported, concurrent tests unsupported,
   and the amended E-4 exception.
 
 ### Out of Scope
@@ -61,6 +61,10 @@ one. The contract a writer must meet is the Emitter contract (E-1..E-10) of
 - **jest.** jest runs test bodies in worker processes and gives its reporter an
   `AssertionResult` with no user metadata field, so no channel carries a
   `trace()` call to the reporter. Revisited by amendment when a channel is found.
+- **`node:test`.** Node's built-in runner (`node --test`) has no reporter from this
+  package. Its JUnit report carries no `trace` property, so evidence from it binds no
+  criteria. vitest is the only supported runner. Revisited by amendment when a `node:test`
+  reporter is specified.
 - **Concurrent tests.** `trace()` throws in a concurrent test while emission is
   enabled; no call in one is attributed.
 - **Declaring ids at registration.** Only a call inside the test body is
