@@ -42,7 +42,7 @@ const byName = (run: Run) =>
 
 describe("FR-003 jest binding", { timeout: 120_000 }, () => {
   it("TC-034 the jest entries type-check, load by package path and reach no vitest", async () => {
-    trace("FR-003-AC-1", "TC-034");
+    trace("FR-003-AC-1");
     const dir = project({
       "ok.ts": `import { trace } from "@agent-ix/ix-trace-ts/jest";\ntrace("A-1", "B-2");\n`,
       "bad.ts": `import { trace } from "@agent-ix/ix-trace-ts/jest";\ntrace(1);\n`,
@@ -68,7 +68,7 @@ describe("FR-003 jest binding", { timeout: 120_000 }, () => {
   });
 
   it("TC-035 emission off: same titles, outcomes and exit status as the default runner, no file", async () => {
-    trace("FR-003-AC-2", "TC-035");
+    trace("FR-003-AC-2");
     const dir = project({
       "a.test.js": `${header}
 it("tagged", () => { trace("X-1"); });
@@ -104,7 +104,7 @@ it("outside is inert", () => { setTimeout(() => trace("X-4"), 0); });
   });
 
   it("TC-036 emission on, in workers and in band: each test once with its distinct ids, none inferred", async () => {
-    trace("FR-003-AC-3", "TC-036");
+    trace("FR-003-AC-3");
     const files: Record<string, string> = {};
     for (let f = 0; f < 4; f++) {
       let body = header;
@@ -182,7 +182,7 @@ it("typed title", () => { trace("T-1"); expect(value.a).toBe(1); });
   ];
 
   it("TC-037 every registration shape reports its source title, file and jest's outcome", async () => {
-    trace("FR-003-AC-4", "TC-037");
+    trace("FR-003-AC-4");
     const run = await runJestSuite(
       {
         ...shapeFiles,
@@ -214,7 +214,7 @@ it.todo("todo title");
   it.skipIf(!hasTool("quire"))(
     "TC-037 jest symbols equal what quire coverage --json reports",
     async () => {
-      trace("FR-003-AC-4", "TC-037");
+      trace("FR-003-AC-4");
       const dir = project({
         "spec/.keep": "",
         "src/typed.test.ts": shapeFiles["src/typed.test.ts"],
@@ -227,7 +227,7 @@ it.todo("todo title");
   );
 
   it("TC-038 a failing test keeps its ids; a retried test carries its last attempt", async () => {
-    trace("FR-003-AC-5", "TC-038");
+    trace("FR-003-AC-5");
     const run = await suite(`
 jest.retryTimes(2);
 let passes = 0, fails = 0;
@@ -249,8 +249,86 @@ it("throws first", () => { throw new Error("early"); trace("F-0"); });
     expect(run.xml).toContain("early");
   });
 
+  it("TC-052 a call by a failed or timed-out attempt is not the next attempt's", async () => {
+    trace("FR-003-AC-5");
+    const attempts = async (body: string) => {
+      const run = await suite(`
+let n = 0;
+const until = async (seen) => { for (let i = 0; i < 100 && !seen(); i++) await sleep(5); };
+let made = false;
+const late = () => { try { trace("OLD-1"); } catch {} made = true; };
+${body}`);
+      expect(run.code).not.toBe(0);
+      expect(run.xml).toBeUndefined();
+      expect(run.output).toContain(
+        'trace("OLD-1") was called after its test "retried" in a.test.js had finished',
+      );
+    };
+    await attempts(`
+jest.retryTimes(1, { retryImmediately: true });
+it("retried", async () => {
+  if (++n === 1) { setTimeout(late, 40); throw new Error("again"); }
+  await until(() => made);
+});
+`);
+    // The body of a timed-out attempt goes on, here in a loop of new timers.
+    await attempts(`
+jest.retryTimes(1);
+it("other", () => { trace("OTHER"); });
+it("retried", async () => {
+  if (++n === 1) { await sleep(60); await sleep(20); late(); return; }
+  trace("NEW-1");
+  await until(() => made);
+}, 50);
+`);
+    // Tests retried while others run, and a hook, keep their own attempt. jest
+    // runs no beforeEach for a concurrent test.
+    const run = await suite(`
+jest.retryTimes(1, { retryImmediately: true });
+beforeEach(async () => { await sleep(1); trace("HOOK"); });
+for (const [t, register] of [["a", test.concurrent], ["b", test.concurrent], ["c", test]]) {
+  let runs = 0;
+  register("t " + t, async () => {
+    const run = ++runs;
+    await sleep(5);
+    trace(t + "-" + run);
+    await sleep(5);
+    if (run === 1) throw new Error("again");
+    trace(t + "-end");
+  });
+}
+`);
+    expect(run.code, run.output).toBe(0);
+    expect(run.cases.map((c) => c.trace)).toEqual([
+      ["a-2", "a-end"],
+      ["b-2", "b-end"],
+      ["HOOK", "c-2", "c-end"],
+    ]);
+  });
+
+  it("TC-053 a call made after its file finished fails the run", async () => {
+    trace("FR-003-AC-7");
+    const files = {
+      // The largest file runs first and keeps one worker busy.
+      "long.test.js": `${header}it("long", () => sleep(1500));\n//${"-".repeat(2000)}\n`,
+      "late.test.js": `${header}
+it("leaves work", () => { void sleep(100).then(() => { try { trace("LATE-1"); } catch {} }); });
+//${"-".repeat(1000)}
+`,
+      "next.test.js": `${header}it("next", async () => { trace("N-1"); await sleep(400); });\n`,
+    };
+    for (const args of [["--runInBand"], ["--maxWorkers=2"]]) {
+      const run = await runJestSuite(files, { emit: "1", args });
+      expect(run.code).not.toBe(0);
+      expect(run.xml).toBeUndefined();
+      expect(run.output).toContain(
+        'trace("LATE-1") was called after its test "leaves work" in late.test.js had finished',
+      );
+    }
+  });
+
   it("TC-039 interleaved concurrent tests each carry exactly their own ids", async () => {
-    trace("FR-003-AC-6", "TC-039");
+    trace("FR-003-AC-6");
     let body = "";
     for (let t = 0; t < 8; t++) {
       body += `test.concurrent("t${t}", async () => { trace("BEFORE-${t}"); await sleep(${60 - t * 7}); trace("AFTER-${t}"); });\n`;
@@ -276,7 +354,7 @@ it("sequential", async () => { await sleep(1); trace("SEQ"); });
   });
 
   it("TC-040 a call whose test cannot be told fails the run, caught or not, and writes no file", async () => {
-    trace("FR-003-AC-7", "TC-040");
+    trace("FR-003-AC-7");
     const quietly = (call: string) => `try { ${call} } catch {}`;
     const outside = await suite(`
 beforeAll(() => { ${quietly(`trace("OUT-1")`)} });
@@ -291,7 +369,7 @@ it("early leaver", () => { work = sleep(10).then(() => { ${quietly(`trace("LATE-
 it("next", async () => { await work; trace("OK-2"); });
 `);
     expect(late.output).toContain(
-      'trace("LATE-1") was called after its test "early leaver" had finished. Await the work',
+      'trace("LATE-1") was called after its test "early leaver" in a.test.js had finished. Await the work',
     );
     const detached = await suite(`
 const detached = new AsyncResource("beforeTheTests");
@@ -329,7 +407,7 @@ test.concurrent("b", async () => { await sleep(20); trace("OK-3"); });
   });
 
   it("TC-041 the reporter without the runner fails the run naming testRunner", async () => {
-    trace("FR-003-AC-8", "TC-041");
+    trace("FR-003-AC-8");
     for (const call of ["", `trace("A-1");`]) {
       const run = await runJestSuite(
         { "a.test.js": `${header}it("one", () => { ${call} });\n` },
@@ -347,7 +425,7 @@ test.concurrent("b", async () => { await sleep(20); trace("OK-3"); });
   });
 
   it("TC-042 an each whose template cannot be recovered fails the run naming the test", async () => {
-    trace("FR-003-AC-9", "TC-042");
+    trace("FR-003-AC-9");
     const run = await suite(`
 const title = "held %s";
 it(title, () => {});
@@ -359,10 +437,85 @@ it.each([1])(title, () => {});
     expect(run.xml).toBeUndefined();
   });
 
+  it("TC-054 a killed run leaves no result file of an earlier run", async () => {
+    trace("FR-003-AC-12");
+    const run = await suite(
+      `it("dies", () => { process.kill(process.pid, "SIGKILL"); });\n`,
+      ["--runInBand"],
+    );
+    expect(run.code).not.toBe(0);
+    expect(run.xml).toBeUndefined();
+  });
+
+  it("TC-055 an older jest-circus runs with emission off and is refused once with it on", async () => {
+    trace("FR-003-AC-13");
+    const real = JSON.stringify(
+      join(REPO, "node_modules/jest-circus/build/runner.js"),
+    );
+    for (const [version, runner] of [
+      ["29.7.0", `module.exports = require(${real}).default;`],
+      ["30.4.0", `module.exports = require(${real});`],
+    ]) {
+      const dir = makeProject({
+        "a.test.js": `${header}it("one", () => { trace("A-1"); });\n`,
+        "b.test.js": `${header}it("two", () => { trace("B-1"); });\n`,
+        "node_modules/jest-circus/package.json": JSON.stringify({
+          name: "jest-circus",
+          version,
+          exports: {
+            "./package.json": "./package.json",
+            "./runner": "./runner.js",
+          },
+        }),
+        "node_modules/jest-circus/runner.js": runner,
+      });
+      projects.push(dir);
+      // A copy, so that the package finds this jest-circus and not its own.
+      const copy = join(dir, "node_modules/@agent-ix/ix-trace-ts");
+      await exec("mkdir", ["-p", copy]);
+      await exec("cp", [
+        "-r",
+        join(REPO, "dist"),
+        join(REPO, "package.json"),
+        copy,
+      ]);
+
+      const off = await runJest(dir);
+      expect(off.code, off.output).toBe(0);
+      const on = await runJest(dir, { emit: "1" });
+      expect(on.code).not.toBe(0);
+      expect(on.xml).toBeUndefined();
+      const message = `ix-trace-ts: jest-circus ${version} is installed, and 30.5.0 or later is required`;
+      expect(on.output.split(message)).toHaveLength(2);
+      expect(on.output).not.toContain("AsyncResource");
+    }
+  });
+
+  it("TC-056 the runner without the reporter fails the run naming reporters", async () => {
+    trace("FR-003-AC-14");
+    const files = {
+      "a.test.js": `${header}it("one", () => { trace("A-1"); });\n`,
+      "b.test.js": `${header}it("two", () => {});\n`,
+    };
+    for (const args of [["--runInBand"], ["--maxWorkers=2"]]) {
+      const run = await runJestSuite(files, {
+        emit: "1",
+        withoutReporter: true,
+        args,
+      });
+      expect(run.code).not.toBe(0);
+      expect(run.output).toContain(
+        'Add "@agent-ix/ix-trace-ts/jest/reporter" to reporters',
+      );
+      const off = await runJestSuite(files, { withoutReporter: true, args });
+      expect(off.code, off.output).toBe(0);
+    }
+  });
+
   it.skipIf(!hasTool("quoin"))(
     "TC-043 end to end: quoin evidence record binds a passing jest run and nothing for a failing one",
     async () => {
-      trace("FR-003-AC-10", "TC-043");
+      trace("FR-003-AC-10");
       const record = async (assertion: string) => {
         const dir = project({
           "a.test.js": `${header}it("verifies", () => { trace(["FR-001-AC", "1"].join("-")); ${assertion} });\n`,
@@ -387,24 +540,24 @@ it.each([1])(title, () => {});
   it.skipIf(!hasTool("quire"))(
     "TC-044 jest test files bind statically, with and without the import",
     async () => {
-      trace("FR-003-AC-11", "TC-044");
+      trace("FR-003-AC-11");
+      const ac = (n: number) => `FR-001-AC-${n}`;
       const dir = project({
-        "spec/functional/FR-001-greeting.md": requirement("FR-001", [
-          "FR-001-AC-1",
-          "FR-001-AC-2",
-          "FR-001-AC-3",
-        ]),
+        "spec/functional/FR-001-greeting.md": requirement(
+          "FR-001",
+          [1, 2, 3].map(ac),
+        ),
         "src/imported.test.ts": `import { trace } from "@agent-ix/ix-trace-ts/jest";
-it("imported", () => { trace("FR-001-AC-1"); });
+it("imported", () => { trace("${ac(1)}"); });
 `,
         "src/bare.test.ts": `declare const trace: (...ids: string[]) => void;
-test.concurrent("bare", async () => { trace("FR-001-AC-2"); });
+test.concurrent("bare", async () => { trace("${ac(2)}"); });
 `,
       });
       expect(await matrixStatus(dir)).toEqual({
-        "FR-001-AC-1": "tagged",
-        "FR-001-AC-2": "tagged",
-        "FR-001-AC-3": "untagged",
+        [ac(1)]: "tagged",
+        [ac(2)]: "tagged",
+        [ac(3)]: "untagged",
       });
     },
   );

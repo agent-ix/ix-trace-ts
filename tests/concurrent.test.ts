@@ -1,7 +1,17 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { trace } from "../src/vitest";
-import { type Run, header as base, runSuite } from "./support/run";
+import {
+  type Run,
+  header as base,
+  makeProject,
+  removeProject,
+  runSuite,
+  runVitest,
+} from "./support/run";
 
 const header = `${base}import { beforeAll, beforeEach } from "vitest";\n`;
 
@@ -16,7 +26,7 @@ const byName = (run: Run) =>
 
 describe("FR-001 concurrent attribution", { timeout: 120_000 }, () => {
   it("TC-030 interleaved concurrent tests each carry exactly their own ids", async () => {
-    trace("FR-001-AC-8", "TC-030");
+    trace("FR-001-AC-8");
     let body = "";
     for (let t = 0; t < 12; t++) {
       // Descending delays: tests finish in the reverse of the order they start.
@@ -36,7 +46,7 @@ describe("FR-001 concurrent attribution", { timeout: 120_000 }, () => {
   });
 
   it("TC-031 each, nested suites, hooks, timers and a failing test keep their own ids", async () => {
-    trace("FR-001-AC-8", "TC-031");
+    trace("FR-001-AC-8");
     const run = await suite(`
 beforeEach(async ({ task }) => { await sleep(3); trace("HOOK-" + task.name.length); });
 it.concurrent.each([30, 1])("each %s", async (n) => {
@@ -74,7 +84,7 @@ it("sequential", async () => { await sleep(1); trace("LAST"); });
   });
 
   it("TC-031 files sharing one worker without isolation keep their own ids", async () => {
-    trace("FR-001-AC-8", "TC-031");
+    trace("FR-001-AC-8");
     const file = (name: string) => `${header}${sleep}
 it.concurrent("${name} slow", async () => { await sleep(15); trace("${name}-SLOW"); });
 it.concurrent("${name} fast", async () => { await sleep(1); trace("${name}-FAST"); });
@@ -93,7 +103,7 @@ it.concurrent("${name} fast", async () => { await sleep(1); trace("${name}-FAST"
   });
 
   it("TC-032 a retried test carries its last attempt's ids, a repeated test all of them", async () => {
-    trace("FR-001-AC-15", "TC-032");
+    trace("FR-001-AC-15");
     const flaky = (key: string) => `async () => {
   const n = (runs["${key}"] = (runs["${key}"] ?? 0) + 1);
   await sleep(5);
@@ -125,7 +135,7 @@ it("retried in a repeat", { repeats: 1, retry: 1 }, () => {
   });
 
   it("TC-033 a call whose test cannot be told fails the run, caught or not, and writes no file", async () => {
-    trace("FR-001-AC-16", "TC-033");
+    trace("FR-001-AC-16");
     const quietly = (call: string) => `try { ${call} } catch {}`;
     const outside = await suite(`
 beforeAll(() => { ${quietly(`trace("OUT-1")`)} });
@@ -140,7 +150,7 @@ it("early leaver", () => { work = sleep(10).then(() => { ${quietly(`trace("LATE-
 it("next", async () => { await work; trace("OK-2"); });
 `);
     expect(late.output).toContain(
-      'trace("LATE-1") was called after its test "early leaver" had finished. Await the work',
+      'trace("LATE-1") was called after its test "early leaver" in a.test.ts had finished. Await the work',
     );
     const detached = await suite(`
 const { AsyncResource } = await import("node:async_hooks");
@@ -170,14 +180,93 @@ trace("OUT-2");
     expect(uncaught.xml).toBeUndefined();
   });
 
-  it("TC-033 with one sequential test running, a call without a context is that test's", async () => {
-    trace("FR-001-AC-16", "TC-033");
+  it("TC-033 a call without a context is refused while a sequential test runs", async () => {
+    trace("FR-001-AC-16");
     const run = await suite(`
 const { AsyncResource } = await import("node:async_hooks");
 const detached = new AsyncResource("beforeTheTests");
-it("alone", () => { detached.runInAsyncScope(() => trace("ALONE")); });
+beforeAll(() => { void sleep(20).then(() => { try { trace("FROM-HOOK"); } catch {} }); });
+it("unrelated", async () => { trace("OWN"); await sleep(80); });
+it("alone", () => { try { detached.runInAsyncScope(() => trace("LOST-3")); } catch {} });
 `);
-    expect(run.code, run.output).toBe(0);
-    expect(byName(run)).toEqual({ alone: ["pass", ["ALONE"]] });
+    expect(run.code).not.toBe(0);
+    expect(run.xml).toBeUndefined();
+    expect(run.output).toMatch(
+      /trace\("FROM-HOOK"\) was called outside the async context of any test .*"unrelated"/,
+    );
+    expect(run.output).toMatch(
+      /trace\("LOST-3"\) was called outside .*"alone"/,
+    );
+  });
+
+  it("TC-049 a call refused outside the run of its file's suite fails the run", async () => {
+    trace("FR-001-AC-17");
+    const late = (call: string) =>
+      suite(`
+it("ok", () => { trace("OK-1"); });
+it("last", () => { setTimeout(() => { ${call} }, 1); });
+`);
+    const caught = await late(`try { trace("LATE-1"); } catch {}`);
+    const uncaught = await late(`trace("LATE-1");`);
+    for (const run of [caught, uncaught]) {
+      expect(run.code).not.toBe(0);
+      expect(run.xml).toBeUndefined();
+      expect(run.output).toContain(
+        'trace("LATE-1") was called after its test "last" in a.test.ts had finished',
+      );
+    }
+
+    const skipped = await runSuite(
+      {
+        "a.test.ts": `${header}try { trace("LOAD-1"); } catch {}\nit.skip("s", () => {});\n`,
+        "b.test.ts": `${header}it("b", () => { trace("B-1"); });\n`,
+      },
+      { emit: "1" },
+    );
+    expect(skipped.code).not.toBe(0);
+    expect(skipped.xml).toBeUndefined();
+    expect(skipped.output).toContain(
+      'ix-trace-ts: trace("LOAD-1") was called outside a running test',
+    );
+  });
+
+  it("TC-050 without isolation, a late call of one file is not the next file's test's", async () => {
+    trace("FR-001-AC-17");
+    const run = await runSuite(
+      {
+        "a.test.ts": `${header}${sleep}
+it("leaves work", () => { void sleep(150).then(() => { try { trace("LATE-A"); } catch {} }); });
+`,
+        "b.test.ts": `${header}${sleep}
+it("own", async () => { trace("B-1"); await sleep(400); });
+`,
+      },
+      { emit: "1", testConfig: "isolate: false, maxWorkers: 1" },
+    );
+    expect(run.code).not.toBe(0);
+    expect(run.xml).toBeUndefined();
+    expect(run.output).toContain(
+      'trace("LATE-A") was called after its test "leaves work" in a.test.ts had finished',
+    );
+  });
+
+  it("TC-051 a killed run leaves no result file of an earlier run", async () => {
+    trace("FR-001-AC-18");
+    const dir = makeProject({
+      "a.test.ts": `${header}it("ok", () => {});\n`,
+      "kill.ts": `export default () => { process.kill(process.pid, "SIGKILL"); };\n`,
+      "other/junit.xml": "kept",
+    });
+    try {
+      const run = await runVitest(dir, {
+        emit: "1",
+        testConfig: `globalSetup: "./kill.ts"`,
+      });
+      expect(run.code).not.toBe(0);
+      expect(run.xml).toBeUndefined();
+      expect(readFileSync(join(dir, "other/junit.xml"), "utf8")).toBe("kept");
+    } finally {
+      removeProject(dir);
+    }
   });
 });

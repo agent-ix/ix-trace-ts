@@ -28,7 +28,7 @@ const implSource = readFileSync(join(REPO, "src/implementing.ts"), "utf8");
 
 describe("FR-002 implementing construct", { timeout: 120_000 }, () => {
   it("TC-014 type-checks string ids and rejects a non-string and an empty call", async () => {
-    trace("FR-002-AC-1", "TC-014");
+    trace("FR-002-AC-1");
     const dir = project({
       "ok.ts": `import { implementing } from ${impl};
 implementing("FR-002-AC-1", "FR-002-AC-2");
@@ -102,17 +102,17 @@ console.log(JSON.stringify({
   };
 
   it("TC-015 standard decorators leave a class, method, getter and setter unchanged", async () => {
-    trace("FR-002-AC-2", "TC-015");
+    trace("FR-002-AC-2");
     await unchanged(false);
   });
 
   it("TC-016 experimentalDecorators leave a class, method and accessor unchanged", async () => {
-    trace("FR-002-AC-3", "TC-016");
+    trace("FR-002-AC-3");
     await unchanged(true);
   });
 
   it("TC-017 the wrapper returns the identical function and keeps its types", async () => {
-    trace("FR-002-AC-4", "TC-017");
+    trace("FR-002-AC-4");
     const arrow = (n: number): string => String(n);
     const expression = function (n: number): string {
       return String(n);
@@ -182,7 +182,7 @@ main().catch((e) => { console.error(String(e)); process.exit(1); });
     );
 
   it("TC-018 retains no reference to what it marks, and the test fails without gc", async () => {
-    trace("FR-002-AC-5", "TC-018");
+    trace("FR-002-AC-5");
     const ok = await gcRun(implSource);
     expect(ok.code, ok.out).toBe(0);
     expect(ok.out).toContain("released");
@@ -214,7 +214,7 @@ const mark = (() => {
   });
 
   it("TC-019 throws a TypeError for no argument and for a non-string, accepts several and repeated ids", () => {
-    trace("FR-002-AC-6", "TC-019");
+    trace("FR-002-AC-6");
     expect(() => (implementing as () => unknown)()).toThrow(TypeError);
     expect(() => (implementing as () => unknown)()).toThrow(
       'implementing("FR-007-AC-1")',
@@ -233,7 +233,7 @@ const mark = (() => {
   });
 
   it("TC-022 the returned function throws with no argument, returns undefined for two, the argument for one", () => {
-    trace("FR-002-AC-9", "TC-022");
+    trace("FR-002-AC-9");
     const marker = implementing("A-1") as (...args: unknown[]) => unknown;
     expect(() => marker()).toThrow(TypeError);
     expect(() => marker()).toThrow("implementing(");
@@ -244,7 +244,7 @@ const mark = (() => {
   });
 
   it("TC-024 checks id shape and never membership", () => {
-    trace("FR-002-AC-11", "TC-024", "FR-002-CON-4");
+    trace("FR-002-AC-11", "FR-002-CON-4");
     for (const bad of ["", "FR 2", "A-1, A-2", "FR-XXX", "1-A", "FR2-X"]) {
       expect(() => implementing(bad), bad).toThrow(TypeError);
       expect(() => implementing(bad), bad).toThrow(JSON.stringify(bad));
@@ -255,7 +255,7 @@ const mark = (() => {
   });
 
   it("TC-025 a nested declaration checks its ids on each call and stays unchanged", () => {
-    trace("FR-002-AC-12", "TC-025");
+    trace("FR-002-AC-12");
     let calls = 0;
     const counted = (id: string) => {
       calls++;
@@ -278,7 +278,7 @@ const mark = (() => {
   });
 
   it("TC-026 accepts the documented positions and rejects a field and a parameter", async () => {
-    trace("FR-002-AC-13", "TC-026");
+    trace("FR-002-AC-13");
     const dir = project({
       "std-ok.ts": `import { implementing } from ${impl};
 @implementing("A-1") class C {
@@ -339,13 +339,13 @@ void C;
   });
 
   it("TC-027 the package root exports exactly implementing", async () => {
-    trace("FR-002-AC-14", "TC-027");
+    trace("FR-002-AC-14");
     const root = await import("../src");
     expect(Object.keys(root)).toEqual(["implementing"]);
   });
 
   it("TC-021 changes neither a test's registration nor its recorded trace ids", async () => {
-    trace("FR-002-AC-8", "TC-021");
+    trace("FR-002-AC-8");
     const suite = (mark: (body: string) => string, describeMark: string) => ({
       "a.test.ts": `import { describe, it } from "vitest";
 import { trace } from "__SRC__";

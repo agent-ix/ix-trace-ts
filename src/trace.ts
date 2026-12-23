@@ -2,12 +2,11 @@ import { type RunnerTestCase, TestRunner } from "vitest";
 
 import { attribution } from "./attribution";
 import {
-  BIND_REMEDY,
-  LATE_REMEDY,
   attributionError,
   callText,
   emissionEnabled,
-  quoted,
+  lateCall,
+  strayCall,
 } from "./emit";
 
 /** The key under which declared ids travel on a test's `meta`. */
@@ -35,26 +34,38 @@ function overlaps(test: RunnerTestCase): boolean {
   return false;
 }
 
+/**
+ * The test vitest says is running, which is all there is to go by where the
+ * setup file has not run: in a browser, or without TraceReporter.
+ */
+function observedTest(): RunnerTestCase | string {
+  const observed = TestRunner.getCurrentTest();
+  if (observed === undefined) return strayCall([]);
+  if (!overlaps(observed)) return observed;
+  return `was called in the concurrent test observed as "${observed.name}", which needs the setup file TraceReporter adds. Add TraceReporter to the vitest reporters; concurrent tests in browser mode are unsupported.`;
+}
+
 /** The test the caller belongs to, or why there is none. */
 function callingTest(): RunnerTestCase | string {
   const state = attribution();
-  const attempt = state?.current();
-  if (attempt?.finished) {
-    return `was called after its test "${attempt.test.name}" had finished. ${LATE_REMEDY}`;
+  if (state === undefined) return observedTest();
+  const attempt = state.context.getStore();
+  if (attempt === undefined) {
+    return strayCall([...state.running].map(({ test }) => test.name));
   }
-  if (attempt) return attempt.test;
-  // Outside every async context vitest's own slot still names the running
-  // test, and is right as long as only one test can be running.
-  const observed = TestRunner.getCurrentTest();
-  if (observed && !overlaps(observed)) return observed;
-  const names = [...(state?.running ?? [])].map(({ test }) => test.name);
-  if (names.length > 0) {
-    return `was called outside the async context of any test while concurrent tests were running (${quoted(names)}), so its test cannot be told. ${BIND_REMEDY}`;
-  }
-  if (observed === undefined) {
-    return "was called outside a running test. Call trace() in the test body.";
-  }
-  return `was called in the concurrent test observed as "${observed.name}", which needs the setup file TraceReporter adds. Add TraceReporter to the vitest reporters; concurrent tests in browser mode are unsupported.`;
+  const { test, finished } = attempt;
+  return finished ? lateCall(test.name, test.file.name) : test;
+}
+
+/** Refuse a call, in a way that fails the run even if the error is caught. */
+function refuse(message: string): never {
+  const error = attributionError(message);
+  const failures = attribution()?.failures;
+  if (failures) failures.push(message);
+  // No suite is running to carry the message, so vitest's report of unhandled
+  // errors does.
+  else void Promise.reject(error);
+  throw error;
 }
 
 /**
@@ -68,10 +79,6 @@ function callingTest(): RunnerTestCase | string {
 export function trace(...ids: string[]): void {
   if (!emissionEnabled()) return;
   const test = callingTest();
-  if (typeof test === "string") {
-    const message = `${callText(ids)} ${test}`;
-    attribution()?.failures.push(message);
-    throw attributionError(message);
-  }
+  if (typeof test === "string") refuse(`${callText(ids)} ${test}`);
   setDeclaredIds(test, [...declaredIds(test), ...ids]);
 }

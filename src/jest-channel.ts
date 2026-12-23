@@ -1,10 +1,10 @@
 /** What the runner puts on a jest environment's global while emission is on. */
 export interface Channel {
   /**
-   * Declare `ids` for the test `identity` stands for. Returns why that is not
-   * possible, or undefined when it was done.
+   * Declare `ids` for the test whose async context makes the call. Returns why
+   * that is not possible, or undefined when it was done.
    */
-  declare(identity: object | undefined, ids: string[]): string | undefined;
+  declare(ids: string[]): string | undefined;
 }
 
 // Symbol.for, because the runner and the test file are in different realms.
@@ -21,6 +21,13 @@ export function openChannel(global: object, channel: Channel): void {
 /** The remedy for a test file that did not run under this package's runner. */
 export const RUNNER_REMEDY =
   'Set testRunner to "@agent-ix/ix-trace-ts/jest/runner" in the jest configuration.';
+
+/** The remedy for a run whose ids no reporter would write. */
+export const REPORTER_REMEDY =
+  'Add "@agent-ix/ix-trace-ts/jest/reporter" to reporters in the jest configuration.';
+
+/** Set by the reporter; worker processes inherit it, so the runner can tell. */
+export const REPORTER_ENV = "QUIRE_TRACE_JEST_REPORTER";
 
 /** The parts of a jest `AssertionResult` that are read, and the ids added to it. */
 export interface CaseResult {

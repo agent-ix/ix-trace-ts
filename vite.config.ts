@@ -4,6 +4,8 @@ import { builtinModules } from "node:module";
 import { defineConfig } from "vite";
 import dts from "vite-plugin-dts";
 
+import { TraceReporter } from "./src/vitest";
+
 const external = [
   ...builtinModules,
   ...builtinModules.map((name) => `node:${name}`),
@@ -39,6 +41,8 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // This repository records its own evidence: `make test-evidence`.
+    reporters: ["default", new TraceReporter({ outputFile: "junit.xml" })],
     globalSetup: "tests/support/build.ts",
     coverage: {
       provider: "v8",

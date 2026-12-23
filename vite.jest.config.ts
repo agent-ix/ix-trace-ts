@@ -37,7 +37,7 @@ export default defineConfig({
     },
     target: "node18",
     rollupOptions: {
-      external: [/^node:/, "@jest/globals", "jest-circus/runner"],
+      external: [/^node:/, /^jest-circus\//],
       output: { chunkFileNames: "[name]-[hash].cjs" },
     },
   },

@@ -1,9 +1,10 @@
 import { stripVTControlCharacters } from "node:util";
 
-import { emissionEnabled, isAttributionError } from "./emit";
+import { emissionEnabled, isAttributionError, isSetupError } from "./emit";
 import {
   type CaseResult,
   type FileResult,
+  REPORTER_ENV,
   RUNNER_REMEDY,
 } from "./jest-channel";
 import {
@@ -11,6 +12,7 @@ import {
   type Suite,
   readSource,
   relativePath,
+  removeJunit,
   symbolOf,
   writeJunit,
 } from "./junit";
@@ -31,7 +33,14 @@ export default class JestTraceReporter {
   constructor(
     private readonly globalConfig: { rootDir: string },
     private readonly options: JestTraceReporterOptions = {},
-  ) {}
+  ) {
+    if (emissionEnabled()) process.env[REPORTER_ENV] = "1";
+  }
+
+  onRunStart(): void {
+    if (!emissionEnabled()) return;
+    removeJunit(this.globalConfig.rootDir, this.options.outputFile);
+  }
 
   onRunComplete(
     _contexts: unknown,
@@ -41,39 +50,44 @@ export default class JestTraceReporter {
     if (!emissionEnabled()) return;
     const root = this.globalConfig.rootDir;
     const suites: Suite[] = [];
-    const failures: string[] = [];
+    const failures = new Set<string>();
     for (const result of results.testResults) {
+      // The configuration is wrong for every file alike, so it is said once.
+      if (isSetupError(result.testExecError)) {
+        failures.add(result.testExecError.message);
+        continue;
+      }
       const file = relativePath(root, result.testFilePath);
       const source = readSource(result.testFilePath);
       const rows: Row[] = [];
       // A file jest could not run at all has an error and no results.
       const ran = result.testResults.length > 0 || !result.testExecError;
       if (ran && !result.skipped && result.quireTraceFailures === undefined) {
-        failures.push(
+        failures.add(
           `${file} did not run under this package's runner. ${RUNNER_REMEDY}`,
         );
         continue;
       }
       // A call that stops the file from loading leaves only the file's error.
       if (isAttributionError(result.testExecError)) {
-        failures.push(`${file}: ${result.testExecError.message}`);
+        failures.add(`${file}: ${result.testExecError.message}`);
       }
       for (const message of result.quireTraceFailures ?? []) {
-        failures.push(`${file}: ${message}`);
+        failures.add(`${file}: ${message}`);
       }
       for (const testCase of result.testResults) {
         try {
           rows.push(row(testCase, file, source));
         } catch (error) {
-          failures.push(
+          failures.add(
             `cannot name test "${testCase.title}" in ${file}: ${(error as Error).message}`,
           );
         }
       }
       suites.push({ name: file, rows });
     }
-    if (failures.length > 0) {
-      const message = failures.map((f) => `ix-trace-ts: ${f}`).join("\n");
+    if (failures.size > 0) {
+      const message = [...failures].map((f) => `ix-trace-ts: ${f}`).join("\n");
       process.stderr.write(`${message}\n`);
       this.failure = new Error(message);
       return;

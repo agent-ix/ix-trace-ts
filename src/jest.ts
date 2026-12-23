@@ -1,7 +1,9 @@
-import { expect } from "@jest/globals";
-
 import { attributionError, callText, emissionEnabled } from "./emit";
 import { RUNNER_REMEDY, channelOf } from "./jest-channel";
+
+// Read once: jest clears a test file's globals when the file ends, and a call
+// made after that is still to be refused.
+const channel = channelOf(globalThis);
 
 /**
  * Declare the requirement ids the running jest test verifies.
@@ -12,16 +14,13 @@ import { RUNNER_REMEDY, channelOf } from "./jest-channel";
  * the error is caught.
  */
 export function trace(...ids: string[]): void {
-  if (!emissionEnabled()) return;
-  const channel = channelOf(globalThis);
-  if (channel === undefined) {
+  // The runner opens the channel only while emission is enabled.
+  if (channel !== undefined) {
+    const refused = channel.declare(ids);
+    if (refused !== undefined) throw attributionError(refused);
+  } else if (emissionEnabled()) {
     throw new Error(
       `${callText(ids)} has no channel to the reporter. ${RUNNER_REMEDY}`,
     );
   }
-  const refused = channel.declare(
-    expect.getState().currentTestIdentity?.(),
-    ids,
-  );
-  if (refused !== undefined) throw attributionError(refused);
 }

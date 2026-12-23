@@ -74,17 +74,23 @@ module.exports = {
 };
 ```
 
-Import `trace` from `@agent-ix/ix-trace-ts/jest`, call it in a test body and run `QUIRE_TRACE_EMIT=1 npx jest`. The file has the same form. Without `QUIRE_TRACE_EMIT=1` the tests run on jest's own runner and no file is written.
+Import `trace` from `@agent-ix/ix-trace-ts/jest`, call it in a test body and run `QUIRE_TRACE_EMIT=1 npx jest`. The file has the same form. The run fails when only one of the two is configured, or when `jest-circus` is older than 30.5.0. Without `QUIRE_TRACE_EMIT=1` the tests run on jest's own runner and no file is written.
 
 #### Concurrent tests
 
-`trace()` declares its ids for the test whose asynchronous context makes the call, so concurrent tests each keep their own ids. When no test can be found for a call, `trace()` throws and the reporter fails the run and writes no file, even if the test catches the error. This happens for:
+`trace()` declares its ids for the test whose asynchronous context makes the call, so concurrent tests each keep their own ids. When no test can be found for a call, `trace()` throws and the reporter fails the run and writes no file, even if the error is caught. This happens for:
 
 - a call outside any test, such as one in `beforeAll`: call `trace()` in the test body
 - a call after its test finished: await the work that makes the call
 - a call from a callback that does not run in a test's context: bind it in the test with `AsyncResource.bind()` from `node:async_hooks`
 
+A call that a test leaves behind is seen only while its worker process still runs.
+
 A listener that one test registers and another test fires runs for the test that fires it. `AsyncResource.bind()` keeps it with the first.
+
+A retried test keeps the ids of its last attempt only. The ids of earlier attempts are dropped.
+
+An emitting run deletes the JUnit file of an earlier run when it starts, so a run that is refused or stops early leaves no file.
 
 ### Tracing a repository end to end
 
@@ -94,14 +100,23 @@ A repository whose tests are bound to its specification has these parts:
 2. This package and a test runner: `npm install --save-dev @agent-ix/ix-trace-ts vitest`, or `npm install --save-dev @agent-ix/ix-trace-ts jest jest-circus`.
 3. The reporter in the runner's configuration, writing `junit.xml` at the root of the repository, as shown above.
 4. A test for each criterion verified by `Test`, naming it with `trace("FR-001-AC-1")`. `quire matrix` lists the criteria and shows which are `tagged`.
-5. An evidence run: `QUIRE_TRACE_EMIT=1 npx vitest run` or `QUIRE_TRACE_EMIT=1 npx jest`.
-6. A record of that run, with the exact version of the runner:
+5. The suite, listed in `spec/evidence/suites.md` with an id such as `SUITE-001`.
+6. A job that runs the tests and then records the run, also when tests failed:
 
 ```sh
-quoin evidence record --suite SUITE-001 --tool "vitest 4.1.12" --adapter junit --results junit.xml
+rm -f junit.xml; status=0
+QUIRE_TRACE_EMIT=1 npx vitest run || status=$?
+quoin evidence record --suite SUITE-001 --tool "vitest 4.1.12" --adapter junit --results junit.xml || exit 1
+exit $status
 ```
 
-Declare criterion ids only. An id that names no criterion, such as `TC-001`, binds nothing and makes `quoin evidence record` exit 1.
+For jest, run `QUIRE_TRACE_EMIT=1 npx jest` and give `--tool "jest 30.5.2"`. The version is the exact version of the runner that ran.
+
+A failed run is recorded too, and binds nothing to a failed test. The job still ends as failed. In GitHub Actions, where the two are separate steps, give the record step `if: ${{ !cancelled() }}`. In this repository `make test-evidence` is the job.
+
+Name only the ids of acceptance criteria and constraints in `trace()`. Any other id, such as `TC-001`, makes `quoin evidence record` exit 1, unless a criterion's Verification cell names that test case. Quoin then binds the criterion through it.
+
+Without `QUIRE_TRACE_EMIT=1` nothing is bound and the record step fails.
 
 ### Declaring what production code implements
 
@@ -150,7 +165,7 @@ With `QUIRE_TRACE_EMIT=1`, each reporter writes one `<testcase>` per test. `name
 | `@agent-ix/ix-trace-ts/jest/runner`   | Value of jest's `testRunner`. Runs `jest-circus/runner` and carries the ids to the reporter.                                                |
 | `@agent-ix/ix-trace-ts/jest/reporter` | Entry for jest's `reporters`. Takes an optional `{ outputFile }`, relative to `rootDir`. When it is not set, the XML is printed to the log. |
 
-The reporter fails the run when a test file did not run under the package's runner.
+The reporter fails the run when a test file did not run under the package's runner, and the runner fails it when the reporter is not configured.
 
 ### Environment
 
@@ -165,9 +180,10 @@ pnpm install
 make build
 make test
 make lint
+make test-evidence
 ```
 
-`make format` applies prettier.
+`make test-evidence` runs the tests and records their evidence with `quoin`. `make format` applies prettier.
 
 ## Contributing
 

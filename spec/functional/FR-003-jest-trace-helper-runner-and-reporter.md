@@ -46,7 +46,8 @@ enabled, and is refused while it is.
 
 Ids travel from a test to the reporter through jest's public API only:
 
-1. `trace()` reads the identity of the running test from
+1. `trace()` hands its ids to the runner through a channel the runner puts on the test
+   environment's global. The runner reads the identity of the calling test from
    `expect.getState().currentTestIdentity()`, which jest keeps per asynchronous
    context, so concurrent tests are told apart. jest gives every attempt at a test
    the same identity, so the runner also follows, through Node's `async_hooks`, which

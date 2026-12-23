@@ -16,6 +16,7 @@ import {
   type Suite,
   readSource,
   relativePath,
+  removeJunit,
   symbolOf,
   writeJunit,
 } from "./junit";
@@ -50,6 +51,7 @@ export class TraceReporter implements Reporter {
       await this.plain.onInit(ctx);
       return;
     }
+    this.removeOutput(ctx);
     // Workers read this to attach the registration location to each task.
     ctx.config.includeTaskLocation = true;
     for (const project of ctx.projects) {
@@ -62,7 +64,23 @@ export class TraceReporter implements Reporter {
     }
   }
 
-  async onTestRunEnd(testModules: ReadonlyArray<TestModule>): Promise<void> {
+  /** In watch mode a run starts many times after one `onInit`. */
+  onTestRunStart(): void {
+    if (this.ctx && !this.plain) this.removeOutput(this.ctx);
+  }
+
+  private outputFile(ctx: Vitest): string | undefined {
+    return this.options.outputFile ?? configuredOutput(ctx);
+  }
+
+  private removeOutput(ctx: Vitest): void {
+    removeJunit(ctx.config.root, this.outputFile(ctx));
+  }
+
+  async onTestRunEnd(
+    testModules: ReadonlyArray<TestModule>,
+    unhandledErrors: ReadonlyArray<unknown>,
+  ): Promise<void> {
     const ctx = this.ctx;
     if (this.plain) {
       await this.plain.onTestRunEnd(testModules);
@@ -72,11 +90,13 @@ export class TraceReporter implements Reporter {
     const root = ctx.config.root;
     const suites: Suite[] = [];
     const failures: string[] = [];
+    const refused = new Set<string>();
     for (const mod of testModules) {
       const file = relativePath(root, mod.moduleId);
       const source = readSource(mod.moduleId);
       const rows: Row[] = [];
       for (const message of attributionFailures(mod)) {
+        refused.add(message);
         failures.push(`ix-trace-ts: ${file}: ${message}`);
       }
       for (const test of mod.children.allTests()) {
@@ -90,13 +110,20 @@ export class TraceReporter implements Reporter {
       }
       suites.push({ name: file, rows });
     }
+    // Calls refused while no suite was running to carry them.
+    for (const { message } of unhandledErrors.filter(isAttributionError)) {
+      if (refused.has(message)) continue;
+      refused.add(message);
+      failures.push(`ix-trace-ts: ${message}`);
+    }
     if (failures.length > 0) {
       for (const message of failures) ctx.logger.error(message);
       process.exitCode = 1;
       return;
     }
-    const outputFile = this.options.outputFile ?? configuredOutput(ctx);
-    ctx.logger.log(writeJunit("vitest tests", suites, root, outputFile));
+    ctx.logger.log(
+      writeJunit("vitest tests", suites, root, this.outputFile(ctx)),
+    );
   }
 }
 

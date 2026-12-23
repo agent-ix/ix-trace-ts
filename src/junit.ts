@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, relative, resolve } from "node:path";
 
@@ -85,6 +85,17 @@ function render(title: string, suites: Suite[]): string {
   }
   lines.push("</testsuites>");
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Delete the JUnit file an earlier run left. Called when a run starts, so that a
+ * run that is refused or dies leaves none to be taken for its own.
+ */
+export function removeJunit(
+  root: string,
+  outputFile: string | undefined,
+): void {
+  if (outputFile) rmSync(resolve(root, outputFile), { force: true });
 }
 
 /**

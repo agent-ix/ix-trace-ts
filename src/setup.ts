@@ -8,15 +8,15 @@ import { type RunnerTestCase, aroundAll, aroundEach } from "vitest";
 import {
   type Attempt,
   FAILURES_META_KEY,
-  attribution,
   installAttribution,
 } from "./attribution";
 import { declaredIds, setDeclaredIds } from "./trace";
 
-const context = new AsyncLocalStorage<Attempt>();
-const failures: string[] = [];
-const running = attribution()?.running ?? new Set<Attempt>();
-installAttribution({ current: () => context.getStore(), running, failures });
+const state = installAttribution(() => ({
+  context: new AsyncLocalStorage(),
+  running: new Set(),
+  failures: undefined,
+}));
 
 /** Per test: retries seen so far, and the ids held before the last attempt. */
 const history = new WeakMap<
@@ -35,17 +35,20 @@ aroundEach(async (runTest, { task }) => {
   setDeclaredIds(test, before);
 
   const attempt: Attempt = { test, finished: false };
-  running.add(attempt);
+  state.running.add(attempt);
   try {
-    await context.run(attempt, runTest);
+    await state.context.run(attempt, runTest);
   } finally {
     attempt.finished = true;
-    running.delete(attempt);
+    state.running.delete(attempt);
   }
 });
 
 aroundAll(async (runSuite, {}, suite) => {
+  const failures: string[] = [];
+  state.failures = failures;
   await runSuite();
+  state.failures = undefined;
   if (failures.length > 0) {
     (suite.meta as Record<string, unknown>)[FAILURES_META_KEY] = failures;
   }

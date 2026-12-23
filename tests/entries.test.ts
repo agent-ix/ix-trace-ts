@@ -16,7 +16,7 @@ afterAll(() => rmSync(outside, { recursive: true, force: true }));
 
 describe("FR-002 package entries", { timeout: 60_000 }, () => {
   it("TC-020 the root loads where vitest cannot be resolved", async () => {
-    trace("FR-002-AC-7", "TC-020");
+    trace("FR-002-AC-7");
     cpSync(join(REPO, "dist/index.js"), join(outside, "index.mjs"));
     const script = `
 let resolved = true;
@@ -38,14 +38,14 @@ console.log(JSON.stringify({ resolved, same: marker(fn) === fn }));
   });
 
   it("TC-028 no vitest specifier is reachable from the built root and there is no runtime dependency", () => {
-    trace("FR-002-AC-15", "TC-028");
+    trace("FR-002-AC-15");
     const specifiers = reachable(join(REPO, "dist/index.js"));
     expect(specifiers.filter((s) => s.includes("vitest"))).toEqual([]);
     expect(pkg.dependencies).toBeUndefined();
   });
 
   it("TC-029 the exports map declares . and ./vitest, and only the subpath exports trace and TraceReporter", async () => {
-    trace("FR-002-AC-16", "TC-029", "FR-001-AC-14");
+    trace("FR-002-AC-16", "FR-001-AC-14");
     expect(Object.keys(pkg.exports)).toEqual([
       ".",
       "./vitest",

@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,8 +19,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(here, "../..");
 export const SRC = join(REPO, "src/vitest.ts");
 export const IMPL = join(REPO, "src/index.ts");
-const VITEST = join(REPO, "node_modules/vitest/vitest.mjs");
-const JEST = join(REPO, "node_modules/jest/bin/jest.js");
+export const VITEST = join(REPO, "node_modules/vitest/vitest.mjs");
+export const JEST = join(REPO, "node_modules/jest/bin/jest.js");
+
+/** Workers of a fixture run, unless the fixture says otherwise. */
+const MAX_WORKERS = 2;
 
 export type Emit = "1" | "0" | "true" | undefined;
 
@@ -114,7 +118,7 @@ export function removeProject(dir: string): void {
 }
 
 /** The environment of a fixture run: emission only as asked, no inherited switch. */
-function fixtureEnv(emit: Emit): NodeJS.ProcessEnv {
+export function fixtureEnv(emit: Emit): NodeJS.ProcessEnv {
   const env = { ...process.env };
   delete env.QUIRE_TRACE_EMIT;
   delete env.CI;
@@ -125,8 +129,16 @@ function fixtureEnv(emit: Emit): NodeJS.ProcessEnv {
   return env;
 }
 
-/** Run a test runner in `dir` and read the `junit.xml` it leaves there. */
+/**
+ * Run a test runner in `dir` and read the `junit.xml` it leaves there. An
+ * emitting run starts with the file of an earlier run in place, so a run that
+ * writes nothing is seen to leave nothing.
+ */
 function runRunner(dir: string, args: string[], emit: Emit): Promise<Run> {
+  const target = join(dir, "junit.xml");
+  if (emit === "1" && !existsSync(target)) {
+    writeFileSync(target, "<testsuites name='an earlier run'/>");
+  }
   return new Promise((done) => {
     execFile(
       process.execPath,
@@ -135,7 +147,7 @@ function runRunner(dir: string, args: string[], emit: Emit): Promise<Run> {
       (error, stdout, stderr) => {
         let xml: string | undefined;
         try {
-          xml = readFileSync(join(dir, "junit.xml"), "utf8");
+          xml = readFileSync(target, "utf8");
         } catch {
           xml = undefined;
         }
@@ -160,7 +172,7 @@ export function runVitest(dir: string, options: RunOptions = {}): Promise<Run> {
     writeFileSync(
       join(dir, "vitest.config.mts"),
       `import { TraceReporter } from ${JSON.stringify(SRC)};
-export default { test: { reporters: [${reporter}], ${options.testConfig ?? ""} } };
+export default { test: { reporters: [${reporter}], ...{ maxWorkers: ${MAX_WORKERS} }, ...{ ${options.testConfig ?? ""} } } };
 `,
     );
   }
@@ -181,24 +193,28 @@ export interface JestOptions {
   emit?: Emit;
   /** Leave the package's runner out of the configuration. */
   withoutRunner?: boolean;
-  /** Leave the package's reporter out as well: jest as it ships. */
+  /** Leave the package's reporter out of the configuration. */
+  withoutReporter?: boolean;
+  /** Leave out both: jest as it ships. */
   plain?: boolean;
   /** Extra command line arguments. */
   args?: string[];
 }
 
-/** Run jest in a subprocess over an existing fixture project. */
-export function runJest(dir: string, options: JestOptions = {}): Promise<Run> {
+/** Write the `jest.config.json` of a fixture project. */
+export function configureJest(dir: string, options: JestOptions = {}): void {
   const config: Record<string, unknown> = {
+    maxWorkers: MAX_WORKERS,
     transform: { "\\.ts$": "<rootDir>/transform.cjs" },
   };
-  if (!options.plain) {
+  if (!options.plain && !options.withoutReporter) {
     config.reporters = [
       "default",
       ["@agent-ix/ix-trace-ts/jest/reporter", { outputFile: "junit.xml" }],
     ];
-    if (!options.withoutRunner)
-      config.testRunner = "@agent-ix/ix-trace-ts/jest/runner";
+  }
+  if (!options.plain && !options.withoutRunner) {
+    config.testRunner = "@agent-ix/ix-trace-ts/jest/runner";
   }
   writeFileSync(join(dir, "jest.config.json"), JSON.stringify(config));
   // jest has no TypeScript of its own: strip the types, keep a source map.
@@ -213,6 +229,11 @@ exports.process = (source, fileName) => ({
 });
 `,
   );
+}
+
+/** Run jest in a subprocess over an existing fixture project. */
+export function runJest(dir: string, options: JestOptions = {}): Promise<Run> {
+  configureJest(dir, options);
   return runRunner(
     dir,
     [JEST, "--config", "jest.config.json", ...(options.args ?? [])],
@@ -387,28 +408,41 @@ export async function extractorSymbols(dir: string): Promise<Set<string>> {
 export interface Recorded {
   code: number;
   bound: string[];
-  /** The one line quoin writes when an id is unmatched or no entry has one. */
+  /** What quoin says when an id is unmatched, none is there, or it recorded nothing. */
   warning: string;
 }
 
-/** Record `junit.xml` with `quoin evidence record`. */
-export function recordEvidence(dir: string, tool: string): Promise<Recorded> {
-  const args = ["evidence", "record", "--suite", "SUITE-001", "--tool", tool];
-  args.push("--adapter", "junit", "--results", "junit.xml", "--json");
+/** Run a command to its end, whatever its exit status. */
+export function status(
+  command: string,
+  args: string[],
+  options: { cwd: string; env?: NodeJS.ProcessEnv },
+): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done, fail) => {
     execFile(
-      "quoin",
+      command,
       args,
-      { cwd: dir, maxBuffer: MAX_BUFFER },
+      { ...options, maxBuffer: MAX_BUFFER },
       (error, stdout, stderr) => {
-        // Exit 1 still prints the outcome; anything else recorded nothing.
         const code = error ? error.code : 0;
-        if (code !== 0 && code !== 1) return fail(error);
-        const { bound } = JSON.parse(stdout) as { bound: string[] };
-        done({ code, bound: bound.sort(), warning: stderr.trim() });
+        if (typeof code !== "number") return fail(error);
+        done({ code, stdout, stderr });
       },
     );
   });
+}
+
+/** Record `junit.xml` with `quoin evidence record`. */
+export async function recordEvidence(
+  dir: string,
+  tool: string,
+): Promise<Recorded> {
+  const args = ["evidence", "record", "--suite", "SUITE-001", "--tool", tool];
+  args.push("--adapter", "junit", "--results", "junit.xml", "--json");
+  const { code, stdout, stderr } = await status("quoin", args, { cwd: dir });
+  // Nothing is printed when nothing was recorded.
+  const { bound } = JSON.parse(stdout || '{"bound":[]}') as { bound: string[] };
+  return { code, bound: bound.sort(), warning: stderr.trim() };
 }
 
 /** Status of each criterion in the matrix quire computes for a project. */
@@ -429,8 +463,15 @@ export async function matrixStatus(
   return Object.fromEntries(rows.map((r) => [r[criterion], r[status]]));
 }
 
-/** A requirement document with one criterion, verified by `Test`, per id given. */
-export function requirement(id: string, criteria: string[]): string {
+/**
+ * A requirement document with one criterion per id given, verified by `Test`
+ * unless `verification` gives its Verification cell.
+ */
+export function requirement(
+  id: string,
+  criteria: string[],
+  verification: Record<string, string> = {},
+): string {
   return `---
 id: ${id}
 title: "Greeting"
@@ -447,7 +488,7 @@ The package SHALL greet a person by name.
 
 | ID | Criteria | Verification |
 | --- | --- | --- |
-${criteria.map((c) => `| ${c} | A name is greeted. | Test |`).join("\n")}
+${criteria.map((c) => `| ${c} | A name is greeted. | ${verification[c] ?? "Test"} |`).join("\n")}
 
 ## Dependencies
 
