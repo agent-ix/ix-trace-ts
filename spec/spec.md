@@ -29,7 +29,7 @@ security_critical: false
 ## Purpose
 
 This document specifies `ix-trace-ts`, a TypeScript package providing a typed
-`trace(...ids)` helper and a vitest reporter. A test names the specification ids
+`trace(...ids)` helper and reporters for vitest and jest. A test names the specification ids
 it verifies by calling `trace`, and, when asked, the reporter writes those ids
 into JUnit XML so that `quoin evidence record` can bind them to a result.
 
@@ -38,7 +38,7 @@ from the syntax tree with no code executed, but the helper was an undefined
 symbol, so the canonical form did not compile. The JUnit reader in the evidence
 adapter reads a `trace` property and nothing in the TypeScript ecosystem writes
 one. The contract a writer must meet is the Emitter contract (E-1..E-10) of
-[Quoin FR-120](ix://agent-ix/quoin/FR-120); this package is its vitest binding.
+[Quoin FR-120](ix://agent-ix/quoin/FR-120); this package is its vitest and jest binding.
 
 ## Scope
 
@@ -47,26 +47,24 @@ one. The contract a writer must meet is the Emitter contract (E-1..E-10) of
 - A real exported, type-checked `trace(...ids: string[]): void` helper.
 - A vitest reporter that, while `QUIRE_TRACE_EMIT=1`, writes the JUnit file with
   a `trace` property on each test that declared ids.
+- Attribution of each `trace()` call to its own test, also when tests run
+  concurrently, and a failed run when a call's test cannot be told.
+- A jest helper, runner and reporter that do the same for a jest suite.
+- What a TypeScript repository contains to trace end to end.
 - The symbol the reporter writes for each case (`name`, `classname`, `file`), so
   the execution view joins the static view.
 - `implementing(...ids)`, the decorator and wrapper a production class, method or
   function carries to declare the ids it implements, returning every declaration
   unchanged and importing no test runner, from a package root that exports it alone,
   with `trace` and the reporter on the `/vitest` subpath.
-- The package's stated limits: jest and `node:test` unsupported, concurrent tests unsupported,
-  and the amended E-4 exception.
+- The package's stated limits: `node:test` unsupported and the amended E-4 exception.
 
 ### Out of Scope
 
-- **jest.** jest runs test bodies in worker processes and gives its reporter an
-  `AssertionResult` with no user metadata field, so no channel carries a
-  `trace()` call to the reporter. Revisited by amendment when a channel is found.
 - **`node:test`.** Node's built-in runner (`node --test`) has no reporter from this
   package. Its JUnit report carries no `trace` property, so evidence from it binds no
-  criteria. vitest is the only supported runner. Revisited by amendment when a `node:test`
+  criteria. The supported runners are vitest and jest. Revisited by amendment when a `node:test`
   reporter is specified.
-- **Concurrent tests.** `trace()` throws in a concurrent test while emission is
-  enabled; no call in one is attributed.
 - **Declaring ids at registration.** Only a call inside the test body is
   supported.
 - **Which ids exist.** The kind vocabulary is declared by the module. `trace`
@@ -87,11 +85,13 @@ one. The contract a writer must meet is the Emitter contract (E-1..E-10) of
 
 ### System Description
 
-`trace` finds the running test through a module-level current-test slot and
-writes the ids to that test's `meta`, which vitest carries to the reporter. The
-reporter, while enabled, enables vitest's task location, writes the JUnit file
+Under vitest, `trace` finds its test through the asynchronous context that a setup
+file, added by the reporter, runs each test in, and writes the ids to that test's
+`meta`, which vitest carries to the reporter. Under jest it finds the test through
+jest's own test identity, and the package's runner adds the ids to the result jest
+hands its reporters. The vitest reporter, while enabled, enables vitest's task location, writes the JUnit file
 itself with the runner's own outcome per test, and renames each case to the
-extractor's `qualified_name`. While not enabled both are inert and the package
+extractor's `qualified_name`; the jest reporter does the same. While not enabled all are inert and the package
 has no runtime dependency beyond the runner. Separately, `implementing(...ids)`
 returns a function that serves as a decorator or a wrapper, checks each id's shape,
 and returns or leaves unchanged what it marks; it imports nothing beyond the
@@ -100,15 +100,19 @@ language runtime, so production code uses it where no test runner is installed.
 ### Interfaces
 
 The package root exports `implementing` only. The subpath
-`@agent-ix/ix-trace-ts/vitest` exports the `trace` helper and the reporter. The
+`@agent-ix/ix-trace-ts/vitest` exports the `trace` helper and the reporter, and
+`@agent-ix/ix-trace-ts/jest`, `/jest/runner` and `/jest/reporter` are the jest entries. The
 environment variable `QUIRE_TRACE_EMIT` enables emission.
 
 ## Requirements Architecture
 
 ### Requirement Groups
 
-- **Functional** — the helper and reporter
-  ([FR-001](./functional/FR-001-vitest-trace-helper-and-reporter.md)).
+- **Functional** — the helper and reporter for vitest
+  ([FR-001](./functional/FR-001-vitest-trace-helper-and-reporter.md)) and for jest
+  ([FR-003](./functional/FR-003-jest-trace-helper-runner-and-reporter.md)).
+- **Functional (repository)** — what a traced TypeScript repository contains
+  ([FR-004](./functional/FR-004-traced-typescript-repository.md)).
 - **Functional (scope)** — the production `implementing` construct
   ([FR-002](./functional/FR-002-implementing-construct.md)).
 - **Stakeholder** — the need the package answers
@@ -127,7 +131,7 @@ test carrying the id. The package marks its own tests with its own helper.
 ## References
 
 - [Quoin FR-120](ix://agent-ix/quoin/FR-120) — the `trace` mark and the Emitter
-  contract (E-1..E-10) this package binds for vitest, including the amended E-4
+  contract (E-1..E-10) this package binds for vitest and jest, including the amended E-4
   exception.
 - [quire-rs FR-051](ix://agent-ix/quire-rs/FR-051) — the marker form and the
   `qualified_name` the reporter must equal (FR-051-AC-47), and the end-to-end

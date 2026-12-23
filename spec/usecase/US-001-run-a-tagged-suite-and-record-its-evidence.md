@@ -11,7 +11,7 @@ relationships:
 
 ## Story
 
-**As a** developer with a vitest suite whose tests call `trace(...)`
+**As a** developer with a vitest or jest suite whose tests call `trace(...)`
 **I want** one run of the suite to produce a result file naming the ids each test
 verifies
 **So that** `quoin evidence record` binds those ids to the outcome the run
@@ -45,9 +45,9 @@ throwing first) is recorded with the runner's outcome and no ids.
 
 ## Dependencies (Contextual)
 
-vitest, and `quoin evidence record` to consume the file.
+vitest or jest, and `quoin evidence record` to consume the file.
 
 ## Notes (Informative)
 
-Tests declared concurrent are unsupported: the call throws while emission is
-enabled.
+Concurrent tests each keep their own ids. A call whose test cannot be told fails the
+run.
