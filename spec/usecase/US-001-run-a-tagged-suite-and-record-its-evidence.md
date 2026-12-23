@@ -26,7 +26,7 @@ the result by adding the reporter and an environment variable.
 
 ```ts
 it("adds", () => {
-  trace("FR-001-AC-1", "TC-041");
+  trace("FR-001-AC-1");
   expect(1 + 1).toBe(2);
 });
 ```
@@ -35,7 +35,7 @@ it("adds", () => {
 QUIRE_TRACE_EMIT=1 vitest run
 ```
 
-The `<testcase>` for `adds` carries `<property name="trace" value="FR-001-AC-1,TC-041"/>`
+The `<testcase>` for `adds` carries `<property name="trace" value="FR-001-AC-1"/>`
 and reports the same name the extractor reports for it.
 
 ## Constraints (Contextual)

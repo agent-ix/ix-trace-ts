@@ -17,21 +17,27 @@ helper wherever it can.
 
 1. **Coverage Rule** — every acceptance criterion has at least one trace, or an
    explicit row saying why it has none.
-2. **One id, one symbol** — no trace id appears on two different tests.
+2. **A test carries what it asserts** — a `trace()` call names the acceptance criteria
+   and constraints its test asserts, and no other id.
 3. **Real runs** — emission is observed by running vitest or jest in a subprocess over a
    fixture suite and reading the JUnit file the reporter wrote, not by calling
    reporter internals.
 
 ## Functional Requirement Coverage
 
-| Functional Req                            | Acceptance Criteria | Test Cases                     | Status     |
-| ----------------------------------------- | ------------------- | ------------------------------ | ---------- |
-| FR-001 vitest trace helper and reporter   | AC-1..16; CON-1     | TC-001..TC-013, TC-029..TC-033 | ✅ Passing |
-| FR-002 implementing decorator and wrapper | AC-1..16; CON-1..5  | TC-014..TC-029                 | ✅ Passing |
-| FR-003 jest helper, runner and reporter   | AC-1..11; CON-1..2  | TC-034..TC-044                 | ✅ Passing |
-| FR-004 traced TypeScript repository       | AC-1..5             | TC-045..TC-048                 | ✅ Passing |
+| Functional Req                            | Acceptance Criteria | Test Cases                                     | Status     |
+| ----------------------------------------- | ------------------- | ---------------------------------------------- | ---------- |
+| FR-001 vitest trace helper and reporter   | AC-1..18; CON-1     | TC-001..TC-013, TC-029..TC-033, TC-049..TC-051 | ✅ Passing |
+| FR-002 implementing decorator and wrapper | AC-1..16; CON-1..5  | TC-014..TC-029                                 | ✅ Passing |
+| FR-003 jest helper, runner and reporter   | AC-1..14; CON-1..2  | TC-034..TC-044, TC-052..TC-056                 | ✅ Passing |
+| FR-004 traced TypeScript repository       | AC-1..7             | TC-045..TC-048, TC-057..TC-059                 | ✅ Passing |
 
 ## Test Case Summary
+
+A `trace()` call in this repository names no test case id
+([FR-004](./functional/FR-004-traced-typescript-repository.md)), so `quire coverage`
+reports every row of this table as unbacked. The test of row `TC-NNN` has a title that
+begins with that id.
 
 | Test ID | Title                                                                                                                                                                                                                                                                                                                  | Type        | Priority | Traces To                  | Status     |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- | -------------------------- | ---------- |
@@ -67,7 +73,7 @@ helper wherever it can.
 | TC-030  | Interleaved `it.concurrent` tests, declaring ids before and after an `await`, each carry exactly their own                                                                                                                                                                                                             | Integration | P1       | FR-001-AC-8                | ✅ Passing |
 | TC-031  | `it.concurrent.each`, nested `describe.concurrent`, hooks, timers and a failing concurrent test each carry exactly their own ids                                                                                                                                                                                       | Integration | P1       | FR-001-AC-8                | ✅ Passing |
 | TC-032  | A retried test, sequential or concurrent, carries only its last attempt's ids; a repeated test carries the ids of every repeat                                                                                                                                                                                         | Integration | P1       | FR-001-AC-15               | ✅ Passing |
-| TC-033  | A call outside any test, after its test finished, or from a callback without a context while concurrent tests run fails the run with ids, tests and remedy, caught or not, and writes no file                                                                                                                          | Integration | P1       | FR-001-AC-16               | ✅ Passing |
+| TC-033  | A call outside any test, after its test finished, or without a test's context while a sequential or concurrent test runs fails the run with ids, tests and remedy, caught or not, and writes no file                                                                                                                   | Integration | P1       | FR-001-AC-16               | ✅ Passing |
 | TC-034  | jest entries: type-check, load by package path, reach no `vitest`, optional peer only                                                                                                                                                                                                                                  | Integration | P1       | FR-003-AC-1                | ✅ Passing |
 | TC-035  | jest emission off: same titles, outcomes and exit status as the default runner, no file                                                                                                                                                                                                                                | Integration | P1       | FR-003-AC-2                | ✅ Passing |
 | TC-036  | jest emission on, in workers and in band: each test once with its distinct ids, none inferred                                                                                                                                                                                                                          | Integration | P1       | FR-003-AC-3                | ✅ Passing |
@@ -80,9 +86,20 @@ helper wherever it can.
 | TC-043  | jest suite -> `quoin evidence record` binds; failing variant binds nothing                                                                                                                                                                                                                                             | E2E         | P1       | FR-003-AC-10               | ✅ Passing |
 | TC-044  | jest test files bind statically in `quire matrix`, with and without the import                                                                                                                                                                                                                                         | Integration | P1       | FR-003-AC-11               | ✅ Passing |
 | TC-045  | Fixture repository with the built package: one run and one record bind every named criterion, all `tagged` in `quire matrix`                                                                                                                                                                                           | E2E         | P1       | FR-004-AC-1                | ✅ Passing |
-| TC-046  | An unnamed criterion and one named only by a test case id are neither `tagged` nor bound                                                                                                                                                                                                                               | Integration | P1       | FR-004-AC-2                | ✅ Passing |
-| TC-047  | The same record from a run without `QUIRE_TRACE_EMIT=1` binds nothing and exits 1                                                                                                                                                                                                                                      | E2E         | P1       | FR-004-AC-3                | ✅ Passing |
+| TC-046  | An unnamed criterion and one named only by an unmatched test case id are neither `tagged` nor bound                                                                                                                                                                                                                    | Integration | P1       | FR-004-AC-2                | ✅ Passing |
+| TC-047  | The record after a run without `QUIRE_TRACE_EMIT=1` binds nothing and exits 1: vitest for entries without ids, jest for a missing file                                                                                                                                                                                 | E2E         | P1       | FR-004-AC-3                | ✅ Passing |
 | TC-048  | `quire matrix` over this repository reports every `Test` criterion `tagged`                                                                                                                                                                                                                                            | Integration | P1       | FR-004-AC-4                | ✅ Passing |
+| TC-049  | A refused call after the last test of its file, caught or not, or while an all-skipped file loads fails the run and writes no file                                                                                                                                                                                     | Integration | P1       | FR-001-AC-17               | ✅ Passing |
+| TC-050  | With `isolate: false`, a late call of one file is refused while a later file's test runs, and is not that test's                                                                                                                                                                                                       | Integration | P1       | FR-001-AC-17               | ✅ Passing |
+| TC-051  | A killed vitest run leaves no result file where an earlier run left one                                                                                                                                                                                                                                                | Integration | P1       | FR-001-AC-18               | ✅ Passing |
+| TC-052  | jest: a call by a failed or timed-out attempt during the next attempt fails the run                                                                                                                                                                                                                                    | Integration | P1       | FR-003-AC-5                | ✅ Passing |
+| TC-053  | jest: a call after its file finished fails the run, in band and in a worker                                                                                                                                                                                                                                            | Integration | P1       | FR-003-AC-7                | ✅ Passing |
+| TC-054  | A killed jest run leaves no result file where an earlier run left one                                                                                                                                                                                                                                                  | Integration | P1       | FR-003-AC-12               | ✅ Passing |
+| TC-055  | An older `jest-circus` runs with emission off and is refused once, naming both versions, with emission on                                                                                                                                                                                                              | Integration | P1       | FR-003-AC-13               | ✅ Passing |
+| TC-056  | jest runner without the reporter fails the run naming `reporters`, in band and in workers                                                                                                                                                                                                                              | Integration | P1       | FR-003-AC-14               | ✅ Passing |
+| TC-057  | A test case id that a Verification cell names binds its criterion and the record exits 0                                                                                                                                                                                                                               | E2E         | P1       | FR-004-AC-2                | ✅ Passing |
+| TC-058  | `make test-evidence` records a failed run and fails, and binds a passing one, for vitest and jest                                                                                                                                                                                                                      | E2E         | P1       | FR-004-AC-6                | ✅ Passing |
+| TC-059  | Every id a `trace()` call of this repository's tests names is a criterion or constraint                                                                                                                                                                                                                                | Static      | P1       | FR-004-AC-7                | ✅ Passing |
 
 ## Constraint Coverage
 
@@ -97,6 +114,14 @@ helper wherever it can.
 | FR-003-CON-1 | Inspection — the entries use `testRunner`, `reporters`, `handleTestEvent`, `expect.getState()` and `jest-circus/runner` only |
 | FR-003-CON-2 | Inspection — the ids travel on the result object; the reporter reads no file but test sources                                |
 | FR-004-AC-5  | Inspection — README, "Tracing a repository end to end"                                                                       |
+
+## Unbacked Rows
+
+| Row                              | Reason                                                                         |
+| -------------------------------- | ------------------------------------------------------------------------------ |
+| TC-001..TC-059                   | A `trace()` call names no test case id (FR-004)                                |
+| FR-004-AC-5                      | Inspection; no test asserts it                                                 |
+| StR-001-VC-1..3, StR-002-VC-1..2 | Shown by the tests named below; a `trace()` call names no validation criterion |
 
 ## Stakeholder Validation
 
@@ -118,8 +143,8 @@ and all pass. TC-023 is in `tests/binding.test.ts`; it finds the `spec-artifacts
 `IX_FILAMENT_MODULES_PATH` (never copied into this repo) and is skipped when `quire` is not on `PATH` or no module there declares
 `typescript_decorator` and `typescript_wrapper`. TC-005 compares the reporter's symbols with `quire coverage --json`, and
 TC-011 runs `quoin evidence record`; each is reported as skipped when its tool is not on `PATH`. TC-030..TC-033
-are in `tests/concurrent.test.ts`, TC-034..TC-044 in `tests/jest.test.ts` and TC-045..TC-048 in
-`tests/repository.test.ts`; those that run `quire` or `quoin` are skipped when the tool is not on `PATH`.
+and TC-049..TC-051 are in `tests/concurrent.test.ts`, TC-034..TC-044 and TC-052..TC-056 in
+`tests/jest.test.ts`, and TC-045..TC-048 and TC-057..TC-059 in `tests/repository.test.ts`; those that run `quire` or `quoin` are skipped when the tool is not on `PATH`.
 
 TC-010 times wall-clock and is skipped unless `QUIRE_PERF_TESTS=1` is set, since
 wall-clock varies with host load. FR-001-AC-10 is therefore verified only on an

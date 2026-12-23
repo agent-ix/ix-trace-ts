@@ -59,16 +59,19 @@ an `await`, in a timer or in a hook of the test still finds its test.
 - While emission is enabled, `trace()` SHALL declare its ids for the test whose
   context makes the call, in a sequential test, an `it.concurrent` test and a test
   that inherits concurrency from `describe.concurrent` alike.
-- When a call is made outside every such context while exactly one sequential test
-  can be running, `trace()` SHALL declare its ids for that test.
-- When vitest retries a test, the test SHALL carry the ids its last attempt declared,
-  since the outcome recorded is that attempt's. Repeated runs of a test accumulate.
-- If a call's test cannot be told, then `trace()` SHALL throw an error naming the ids,
-  the test or the candidate tests, and the remedy. The cases are a call outside a
-  running test, a call after its test finished, and a call from a callback that lost
-  its context while concurrent tests can be running.
-- If a call's test could not be told, then the reporter SHALL fail the run with that
-  message and write no result file, whether or not the test caught the error.
+- When vitest retries a test, the test SHALL carry only the ids its last attempt
+  declared, since the outcome recorded is that attempt's. Repeated runs of a test
+  accumulate.
+- If a call is made outside every such context, then `trace()` SHALL throw an error
+  naming the ids, the tests that were running and the remedy, however many tests were
+  running.
+- If the test or the attempt whose context makes the call has finished, then `trace()`
+  SHALL throw an error naming the ids, that test, its file and the remedy. This holds
+  in a worker that runs several files (`isolate: false`) as well.
+- If `trace()` refused a call, then the reporter SHALL fail the run with that message
+  and write no result file. It does so whether or not the error was caught, and also
+  for a call made while a file loads, in a file whose tests are all skipped, or after
+  the last test of its file.
 
 ### The reporter
 
@@ -85,6 +88,11 @@ distinct id once. The order of ids carries no meaning.
 Emission is enabled by the environment variable `QUIRE_TRACE_EMIT=1` and by nothing
 else. `QUIRE_TRACE_EMIT` is the enable name for the pytest and TypeScript emitters
 only. The Rust emitter is enabled by a cargo feature, not by this variable.
+
+When an emitting run starts, the reporter SHALL delete the result file an earlier run
+left at its configured output path, and no other file. A run that is refused, crashes
+or is killed therefore leaves no result file, so its record step cannot read the
+outcome of an earlier run.
 
 ### The symbol
 
@@ -139,9 +147,17 @@ package cannot meet.
   it, and its `trace()` call belongs to that test. Binding the callback with
   `AsyncResource.bind()` from `node:async_hooks` keeps it with the test that
   registered it.
-- **Concurrent tests in vitest browser mode are unsupported.** A browser has no
-  `node:async_hooks`, so the setup file is not added to a browser project and
-  `trace()` in a concurrent test there throws.
+- **vitest browser mode has no asynchronous context.** A browser has no
+  `node:async_hooks`, so the setup file is not added to a browser project. There a call
+  belongs to the test vitest reports as running, and `trace()` in a concurrent test
+  throws.
+- **A call the worker process does not live to make is not seen.** When a test leaves
+  work behind and vitest stops the worker before that work calls `trace()`, no call
+  happens and nothing is reported.
+- **A project can discard the report of a late call.** A refused call made after the
+  last test of its file reaches the reporter as an unhandled error. A project that sets
+  vitest's `onUnhandledError` to drop every error, or registers an
+  `unhandledRejection` listener of its own, drops that report.
 
 ## Rationale
 
@@ -152,24 +168,26 @@ renames every case.
 
 ## Acceptance Criteria
 
-| ID           | Criteria                                                                                                                                                                                                                                                                                                                                    | Verification |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
-| FR-001-AC-1  | `trace("FR-001-AC-1", "TC-041")` type-checks as an exported function accepting string ids, and a call with a non-string argument is a compile-time error.                                                                                                                                                                                   | Test         |
-| FR-001-AC-2  | While `QUIRE_TRACE_EMIT` is unset or not `1`, the helper records nothing, the reporter writes no `trace` property, the suite's runner results equal those of a run without the package, and the package has no runtime dependency beyond the runner.                                                                                        | Test         |
-| FR-001-AC-3  | While enabled, a test that calls `trace` with several ids, or calls it more than once, carries each distinct id once in its `trace` property; a test that did not call it carries none.                                                                                                                                                     | Test         |
-| FR-001-AC-4  | While enabled, every id written was an argument of a `trace` call in that test; an id is never inferred from a title or file name.                                                                                                                                                                                                          | Test         |
-| FR-001-AC-5  | While enabled, an `it` inside two nested `describe` blocks reports its bare title, and an `it.each` with two cases yields two `<testcase>` elements both named by the template title; for each, `name` equals `classname`, `file` is the repo-relative path, and all three equal what `quire coverage --json` reports for the same fixture. | Test         |
-| FR-001-AC-6  | While enabled, `it.skipIf(true)(…)`, `it.only` and `it.skip` registrations each report their registered title once with the runner's outcome (`skip` for a skipped one), and a test skipped by its modifier carries no ids and discharges nothing.                                                                                          | Test         |
-| FR-001-AC-7  | A test that calls `trace` and then throws or fails an assertion is recorded `fail` with its ids; the outcome written is always the runner's.                                                                                                                                                                                                | Test         |
-| FR-001-AC-8  | Under vitest's default parallel execution across files, and with `it.concurrent`, `it.concurrent.each` and nested `describe.concurrent` tests interleaved in one file, each tagged test appears once with exactly its own ids, whether declared before or after an `await`, in a hook, or in a test that then fails.                        | Test         |
-| FR-001-AC-9  | The result file is written by the reporter during the run; no sidecar file is merged and no step after vitest exits rewrites names or ids.                                                                                                                                                                                                  | Test         |
-| FR-001-AC-10 | While enabled, a 500-test tagged suite adds under 5% to the median wall-clock time of the same suite with emission disabled, over at least five runs.                                                                                                                                                                                       | Test         |
-| FR-001-AC-11 | A real vitest suite run with emission enabled produces a result file that `quoin evidence record` accepts and whose obligation is bound; the same suite with its tagged test made to fail yields a failing entry and binds nothing.                                                                                                         | Test         |
-| FR-001-AC-12 | While enabled, an `it.each` whose template cannot be recovered from the source at the registration's location (held in a variable or built from an expression) fails the run with an error naming the test, and the reporter writes no interpolated title as the symbol.                                                                    | Test         |
-| FR-001-AC-13 | While `QUIRE_TRACE_EMIT` is unset or not `1`, a project configured with the reporter still gets a JUnit result file equal to the plain JUnit result without the reporter, with no `trace` property; the reporter never writes nothing.                                                                                                      | Test         |
-| FR-001-AC-14 | `@agent-ix/ix-trace-ts/vitest` exports `trace` and `TraceReporter`, the README and the documented imports use that path, and the package root does not export them.                                                                                                                                                                         | Test         |
-| FR-001-AC-15 | A test that vitest retries carries the ids declared by its last attempt and none declared only by an earlier one, in a sequential and in a concurrent test; a repeated test carries the ids of all its repeats.                                                                                                                             | Test         |
-| FR-001-AC-16 | While enabled, a `trace()` call outside any test, one made after its test finished, and one from a callback without a test's context while concurrent tests run each fail the run with a message naming the ids, the test or candidate tests and the remedy, also when the test catches the error, and no result file is written.           | Test         |
+| ID           | Criteria                                                                                                                                                                                                                                                                                                                                       | Verification |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| FR-001-AC-1  | `trace("FR-001-AC-1", "TC-041")` type-checks as an exported function accepting string ids, and a call with a non-string argument is a compile-time error.                                                                                                                                                                                      | Test         |
+| FR-001-AC-2  | While `QUIRE_TRACE_EMIT` is unset or not `1`, the helper records nothing, the reporter writes no `trace` property, the suite's runner results equal those of a run without the package, and the package has no runtime dependency beyond the runner.                                                                                           | Test         |
+| FR-001-AC-3  | While enabled, a test that calls `trace` with several ids, or calls it more than once, carries each distinct id once in its `trace` property; a test that did not call it carries none.                                                                                                                                                        | Test         |
+| FR-001-AC-4  | While enabled, every id written was an argument of a `trace` call in that test; an id is never inferred from a title or file name.                                                                                                                                                                                                             | Test         |
+| FR-001-AC-5  | While enabled, an `it` inside two nested `describe` blocks reports its bare title, and an `it.each` with two cases yields two `<testcase>` elements both named by the template title; for each, `name` equals `classname`, `file` is the repo-relative path, and all three equal what `quire coverage --json` reports for the same fixture.    | Test         |
+| FR-001-AC-6  | While enabled, `it.skipIf(true)(…)`, `it.only` and `it.skip` registrations each report their registered title once with the runner's outcome (`skip` for a skipped one), and a test skipped by its modifier carries no ids and discharges nothing.                                                                                             | Test         |
+| FR-001-AC-7  | A test that calls `trace` and then throws or fails an assertion is recorded `fail` with its ids; the outcome written is always the runner's.                                                                                                                                                                                                   | Test         |
+| FR-001-AC-8  | Under vitest's default parallel execution across files, and with `it.concurrent`, `it.concurrent.each` and nested `describe.concurrent` tests interleaved in one file, each tagged test appears once with exactly its own ids, whether declared before or after an `await`, in a hook, or in a test that then fails.                           | Test         |
+| FR-001-AC-9  | The result file is written by the reporter during the run; no sidecar file is merged and no step after vitest exits rewrites names or ids.                                                                                                                                                                                                     | Test         |
+| FR-001-AC-10 | While enabled, a 500-test tagged suite adds under 5% to the median wall-clock time of the same suite with emission disabled, over at least five runs.                                                                                                                                                                                          | Test         |
+| FR-001-AC-11 | A real vitest suite run with emission enabled produces a result file that `quoin evidence record` accepts and whose obligation is bound; the same suite with its tagged test made to fail yields a failing entry and binds nothing.                                                                                                            | Test         |
+| FR-001-AC-12 | While enabled, an `it.each` whose template cannot be recovered from the source at the registration's location (held in a variable or built from an expression) fails the run with an error naming the test, and the reporter writes no interpolated title as the symbol.                                                                       | Test         |
+| FR-001-AC-13 | While `QUIRE_TRACE_EMIT` is unset or not `1`, a project configured with the reporter still gets a JUnit result file equal to the plain JUnit result without the reporter, with no `trace` property; the reporter never writes nothing.                                                                                                         | Test         |
+| FR-001-AC-14 | `@agent-ix/ix-trace-ts/vitest` exports `trace` and `TraceReporter`, the README and the documented imports use that path, and the package root does not export them.                                                                                                                                                                            | Test         |
+| FR-001-AC-15 | A test that vitest retries carries the ids declared by its last attempt and none declared only by an earlier one, in a sequential and in a concurrent test; a repeated test carries the ids of all its repeats.                                                                                                                                | Test         |
+| FR-001-AC-16 | While enabled, a `trace()` call outside any test, one from a callback without a test's context while a sequential or a concurrent test runs, and one made after its test finished each fail the run with a message naming the ids, the test or the running tests and the remedy, also when the error is caught, and no result file is written. | Test         |
+| FR-001-AC-17 | While enabled, a refused call fails the run and leaves no result file also when it is made after the last test of its file, while a file whose tests are all skipped loads, or, with `isolate: false`, while a later file's test runs; that later test does not carry the id.                                                                  | Test         |
+| FR-001-AC-18 | While enabled, a run that is refused or killed leaves no file at the configured output path, where an earlier run had written one.                                                                                                                                                                                                             | Test         |
 
 ## Constraints
 
