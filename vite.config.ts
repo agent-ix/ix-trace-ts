@@ -22,7 +22,12 @@ export default defineConfig({
   plugins: [dts({ rollupTypes: true, include: ["src"] })],
   build: {
     lib: {
-      entry: { index: "src/index.ts", vitest: "src/vitest.ts" },
+      entry: {
+        index: "src/index.ts",
+        vitest: "src/vitest.ts",
+        // Loaded by path: TraceReporter adds it to the projects it runs in.
+        setup: "src/setup.ts",
+      },
       fileName: (_format, name) => `${name}.js`,
       formats: ["es"],
     },
@@ -34,6 +39,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    globalSetup: "tests/support/build.ts",
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,js}"],

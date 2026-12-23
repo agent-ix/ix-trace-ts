@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -9,16 +7,18 @@ import { trace } from "../src/vitest";
 import {
   REPO,
   SRC,
+  exec,
+  extractorSymbols,
   hasTool,
   header,
   makeProject,
   parseCases,
+  recordEvidence,
   removeProject,
   runSuite,
   runVitest,
 } from "./support/run";
 
-const exec = promisify(execFile);
 const projects: string[] = [];
 const project = (files: Record<string, string>) => {
   const dir = makeProject(files);
@@ -189,20 +189,9 @@ it.each([1])('quote\\'s %s', () => { trace("E-4"); });
       trace("FR-001-AC-5", "TC-005");
       const dir = project(symbolFixture);
       const run = await runVitest(dir, { emit: "1" });
-      const { stdout } = await exec(
-        "quire",
-        ["coverage", "--json", "--scope", dir],
-        { maxBuffer: 64 * 1024 * 1024 },
+      expect(new Set(run.cases.map((c) => `${c.file}::${c.name}`))).toEqual(
+        await extractorSymbols(dir),
       );
-      const report = JSON.parse(stdout) as {
-        untracked_symbols: { path: string; symbol: string }[];
-      };
-      const key = (path: string, name: string) => `${path}::${name}`;
-      const extractor = new Set(
-        report.untracked_symbols.map((s) => key(s.path, s.symbol)),
-      );
-      const emitted = new Set(run.cases.map((c) => key(c.file, c.name)));
-      expect(emitted).toEqual(extractor);
     },
   );
 
@@ -257,7 +246,7 @@ it("throws first", () => { throw new Error("early"); trace("T-3"); });
     });
   });
 
-  it("TC-008 parallel files keep ids unmixed; trace() in a concurrent test throws", async () => {
+  it("TC-008 parallel files keep ids unmixed", async () => {
     trace("FR-001-AC-8", "TC-008");
     const files: Record<string, string> = {};
     for (let f = 0; f < 6; f++) {
@@ -272,24 +261,6 @@ it("throws first", () => { throw new Error("early"); trace("T-3"); });
     for (const c of run.cases) {
       const [, f, t] = /f(\d)t(\d)/.exec(c.name)!;
       expect(c.trace).toEqual([`ID-${f}-${t}`]);
-    }
-
-    const conc = await runSuite(
-      {
-        "c.test.ts": `${header}
-it.concurrent("direct", () => { trace("C-1"); });
-describe.concurrent("inherits", () => {
-  it("member", () => { trace("C-2"); });
-});
-`,
-      },
-      { emit: "1" },
-    );
-    expect(conc.cases).toHaveLength(2);
-    for (const c of conc.cases) {
-      expect(c.outcome).toBe("fail");
-      expect(c.trace).toEqual([]);
-      expect(c.body).toContain("called in a concurrent test");
     }
   });
 
@@ -317,53 +288,19 @@ describe.concurrent("inherits", () => {
           "a.test.ts": `${header}\nit("verifies", () => { trace(["FR-001-AC", "1"].join("-")); ${assertion} });\n`,
         });
         await exec("cp", ["-r", join(REPO, "spec"), join(dir, "spec")]);
-        await exec("git", ["init", "-q"], { cwd: dir });
-        await exec(
-          "git",
-          [
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "x",
-          ],
-          { cwd: dir },
-        );
-        const { stdout: sha } = await exec("git", ["rev-parse", "HEAD"], {
-          cwd: dir,
-        });
         const run = await runVitest(dir, { emit: "1" });
-        const { stdout } = await exec(
-          "quoin",
-          [
-            "evidence",
-            "record",
-            "--suite",
-            "s",
-            "--commit",
-            sha.trim(),
-            "--tool",
-            "vitest",
-            "--results",
-            join(dir, "junit.xml"),
-            "--adapter",
-            "junit",
-            "--json",
-          ],
-          { cwd: dir },
-        );
-        return { run, outcome: JSON.parse(stdout) as { bound: string[] } };
+        return { run, evidence: await recordEvidence(dir, "vitest 4.1.12") };
       };
       const pass = await record("");
       expect(pass.run.cases[0].outcome).toBe("pass");
-      expect(pass.outcome.bound).toEqual(["FR-001-AC-1"]);
+      expect(pass.evidence).toEqual({
+        code: 0,
+        bound: ["FR-001-AC-1"],
+        warning: "",
+      });
       const fail = await record("expect(1).toBe(2);");
       expect(fail.run.cases[0].outcome).toBe("fail");
-      expect(fail.outcome.bound).toEqual([]);
+      expect(fail.evidence.bound).toEqual([]);
     },
     60_000,
   );

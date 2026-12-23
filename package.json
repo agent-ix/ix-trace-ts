@@ -1,6 +1,6 @@
 {
   "name": "@agent-ix/ix-trace-ts",
-  "description": "vitest reporter and trace() helper that emit requirement trace ids into results",
+  "description": "trace() helpers and vitest and jest reporters that emit requirement trace ids into results",
   "version": "0.1.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -19,6 +19,18 @@
     "./vitest": {
       "types": "./dist/vitest.d.ts",
       "default": "./dist/vitest.js"
+    },
+    "./jest": {
+      "types": "./dist/jest/jest.d.cts",
+      "default": "./dist/jest/jest.cjs"
+    },
+    "./jest/runner": {
+      "types": "./dist/jest/jest-runner.d.cts",
+      "default": "./dist/jest/jest-runner.cjs"
+    },
+    "./jest/reporter": {
+      "types": "./dist/jest/jest-reporter.d.cts",
+      "default": "./dist/jest/jest-reporter.cjs"
     }
   },
   "packageManager": "pnpm@10.33.4",
@@ -30,7 +42,7 @@
     "lint": "eslint \"src/**/*.{ts,tsx,js,jsx}\" \"tests/**/*.{ts,tsx,js,jsx}\" && pnpm run format:check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.jest.config.ts",
     "clean": "rm -rf node_modules dist coverage .pnpm-store",
     "install:frozen": "pnpm install --frozen-lockfile",
     "update-lock": "pnpm install --lockfile-only",
@@ -48,12 +60,15 @@
     "pkg:refresh-local": "pnpm dlx @agent-ix/js-deps refresh-local"
   },
   "devDependencies": {
+    "@jest/globals": "^30.5.0",
     "@types/node": "^22.10.7",
     "@typescript-eslint/eslint-plugin": "^8.31.1",
     "@typescript-eslint/parser": "^8.31.1",
     "@vitest/coverage-v8": "^4.1.2",
     "eslint": "^9.25.1",
     "eslint-plugin-prettier": "^5.2.6",
+    "jest": "^30.5.0",
+    "jest-circus": "^30.5.0",
     "pnpm": "^10.10.0",
     "prettier": "^3.5.3",
     "typescript": "^5.9.3",
@@ -62,9 +77,13 @@
     "vitest": "^4.1.2"
   },
   "peerDependencies": {
+    "jest-circus": "^30.5.0",
     "vitest": "^4.1.2"
   },
   "peerDependenciesMeta": {
+    "jest-circus": {
+      "optional": true
+    },
     "vitest": {
       "optional": true
     }
