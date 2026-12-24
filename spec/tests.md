@@ -34,10 +34,9 @@ helper wherever it can.
 
 ## Test Case Summary
 
-A `trace()` call in this repository names no test case id
-([FR-004](./functional/FR-004-traced-typescript-repository.md)), so `quire coverage`
-reports every row of this table as unbacked. The test of row `TC-NNN` has a title that
-begins with that id.
+The tests of this repository name criteria in `trace()` and no test case id, so
+`quire coverage` reports every row of this table as unbacked. The test of row `TC-NNN`
+has a title that begins with that id.
 
 | Test ID | Title                                                                                                                                                                                                                                                                                                                  | Type        | Priority | Traces To                  |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- | -------------------------- |

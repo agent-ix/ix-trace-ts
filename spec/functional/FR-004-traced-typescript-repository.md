@@ -58,8 +58,9 @@ records nothing.
 ### Ids a test names
 
 A `trace()` call in the repository SHALL name only ids that the repository's
-specification declares: the id of an acceptance criterion or a constraint, of a test
-case, or of a stakeholder requirement's validation criterion. That is the one rule of
+specification declares. It can be any id that the repository's specification declares,
+for example that of an acceptance criterion, a constraint, a test case or a stakeholder
+requirement's validation criterion. That is the one rule of
 [Quoin FR-120](ix://agent-ix/quoin/FR-120), "Which ids a test may carry", and Quire
 follows it too.
 
