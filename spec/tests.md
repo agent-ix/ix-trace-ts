@@ -18,7 +18,7 @@ helper wherever it can.
 1. **Coverage Rule** — every acceptance criterion has at least one trace, or an
    explicit row saying why it has none.
 2. **A test carries what it asserts** — a `trace()` call names the acceptance criteria
-   and constraints its test asserts, and no other id.
+   and constraints its test asserts and the validation criteria it demonstrates.
 3. **Real runs** — emission is observed by running vitest or jest in a subprocess over a
    fixture suite and reading the JUnit file the reporter wrote, not by calling
    reporter internals.
@@ -30,14 +30,13 @@ helper wherever it can.
 | FR-001 vitest trace helper and reporter   | AC-1..18; CON-1     | TC-001..TC-013, TC-029..TC-033, TC-049..TC-051 | ✅ Passing |
 | FR-002 implementing decorator and wrapper | AC-1..16; CON-1..5  | TC-014..TC-029                                 | ✅ Passing |
 | FR-003 jest helper, runner and reporter   | AC-1..14; CON-1..2  | TC-034..TC-044, TC-052..TC-056                 | ✅ Passing |
-| FR-004 traced TypeScript repository       | AC-1..7             | TC-045..TC-048, TC-057..TC-059                 | ✅ Passing |
+| FR-004 traced TypeScript repository       | AC-1..7             | TC-045..TC-048, TC-057..TC-060                 | ✅ Passing |
 
 ## Test Case Summary
 
-A `trace()` call in this repository names no test case id
-([FR-004](./functional/FR-004-traced-typescript-repository.md)), so `quire coverage`
-reports every row of this table as unbacked. The test of row `TC-NNN` has a title that
-begins with that id.
+The tests of this repository name criteria in `trace()` and no test case id, so
+`quire coverage` reports every row of this table as unbacked. The test of row `TC-NNN`
+has a title that begins with that id.
 
 | Test ID | Title                                                                                                                                                                                                                                                                                                                  | Type        | Priority | Traces To                  |
 | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- | -------------------------- |
@@ -86,7 +85,7 @@ begins with that id.
 | TC-043  | jest suite -> `quoin evidence record` binds; failing variant binds nothing                                                                                                                                                                                                                                             | E2E         | P1       | FR-003-AC-10               |
 | TC-044  | jest test files bind statically in `quire matrix`, with and without the import                                                                                                                                                                                                                                         | Integration | P1       | FR-003-AC-11               |
 | TC-045  | Fixture repository with the built package: one run and one record bind every named criterion, all `tagged` in `quire matrix`                                                                                                                                                                                           | E2E         | P1       | FR-004-AC-1                |
-| TC-046  | An unnamed criterion and one named only by an unmatched test case id are neither `tagged` nor bound                                                                                                                                                                                                                    | Integration | P1       | FR-004-AC-2                |
+| TC-046  | An unnamed criterion and one named only by an undeclared test case id are neither `tagged` nor bound                                                                                                                                                                                                                   | Integration | P1       | FR-004-AC-2                |
 | TC-047  | The record after a run without `QUIRE_TRACE_EMIT=1` binds nothing and exits 1: vitest for entries without ids, jest for a missing file                                                                                                                                                                                 | E2E         | P1       | FR-004-AC-3                |
 | TC-048  | `quire matrix` over this repository reports every `Test` criterion `tagged`                                                                                                                                                                                                                                            | Integration | P1       | FR-004-AC-4                |
 | TC-049  | A refused call after the last test of its file, caught or not, or while an all-skipped file loads fails the run and writes no file                                                                                                                                                                                     | Integration | P1       | FR-001-AC-17               |
@@ -99,7 +98,8 @@ begins with that id.
 | TC-056  | jest runner without the reporter fails the run naming `reporters`, in band and in workers                                                                                                                                                                                                                              | Integration | P1       | FR-003-AC-14               |
 | TC-057  | A test case id that a Verification cell names binds its criterion and the record exits 0                                                                                                                                                                                                                               | E2E         | P1       | FR-004-AC-2                |
 | TC-058  | `make test-evidence` records a failed run and fails, and binds a passing one, for vitest and jest                                                                                                                                                                                                                      | E2E         | P1       | FR-004-AC-6                |
-| TC-059  | Every id a `trace()` call of this repository's tests names is a criterion or constraint                                                                                                                                                                                                                                | Static      | P1       | FR-004-AC-7                |
+| TC-059  | Every id a `trace()` call of this repository's tests names is declared in its specification                                                                                                                                                                                                                            | Static      | P1       | FR-004-AC-7                |
+| TC-060  | A declared test case id that no Verification cell names binds nothing and the record exits 0                                                                                                                                                                                                                           | E2E         | P1       | FR-004-AC-2                |
 
 ## Constraint Coverage
 
@@ -117,11 +117,10 @@ begins with that id.
 
 ## Unbacked Rows
 
-| Row                              | Reason                                                                         |
-| -------------------------------- | ------------------------------------------------------------------------------ |
-| TC-001..TC-059                   | A `trace()` call names no test case id (FR-004)                                |
-| FR-004-AC-5                      | Inspection; no test asserts it                                                 |
-| StR-001-VC-1..3, StR-002-VC-1..2 | Shown by the tests named below; a `trace()` call names no validation criterion |
+| Row            | Reason                                       |
+| -------------- | -------------------------------------------- |
+| TC-001..TC-060 | The tests name the criteria and not the rows |
+| FR-004-AC-5    | Inspection; no test asserts it               |
 
 ## Stakeholder Validation
 
@@ -144,7 +143,7 @@ and all pass. TC-023 is in `tests/binding.test.ts`; it finds the `spec-artifacts
 `typescript_decorator` and `typescript_wrapper`. TC-005 compares the reporter's symbols with `quire coverage --json`, and
 TC-011 runs `quoin evidence record`; each is reported as skipped when its tool is not on `PATH`. TC-030..TC-033
 and TC-049..TC-051 are in `tests/concurrent.test.ts`, TC-034..TC-044 and TC-052..TC-056 in
-`tests/jest.test.ts`, and TC-045..TC-048 and TC-057..TC-059 in `tests/repository.test.ts`; those that run `quire` or `quoin` are skipped when the tool is not on `PATH`.
+`tests/jest.test.ts`, and TC-045..TC-048 and TC-057..TC-060 in `tests/repository.test.ts`; those that run `quire` or `quoin` are skipped when the tool is not on `PATH`. TC-060 needs Quoin v0.54.0 or later.
 
 TC-010 times wall-clock and is skipped unless `QUIRE_PERF_TESTS=1` is set, since
 wall-clock varies with host load. FR-001-AC-10 is therefore verified only on an

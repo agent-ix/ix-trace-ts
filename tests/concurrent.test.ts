@@ -26,7 +26,7 @@ const byName = (run: Run) =>
 
 describe("FR-001 concurrent attribution", { timeout: 120_000 }, () => {
   it("TC-030 interleaved concurrent tests each carry exactly their own ids", async () => {
-    trace("FR-001-AC-8");
+    trace("FR-001-AC-8", "StR-001-VC-3");
     let body = "";
     for (let t = 0; t < 12; t++) {
       // Descending delays: tests finish in the reverse of the order they start.
@@ -135,7 +135,7 @@ it("retried in a repeat", { repeats: 1, retry: 1 }, () => {
   });
 
   it("TC-033 a call whose test cannot be told fails the run, caught or not, and writes no file", async () => {
-    trace("FR-001-AC-16");
+    trace("FR-001-AC-16", "StR-001-VC-3");
     const quietly = (call: string) => `try { ${call} } catch {}`;
     const outside = await suite(`
 beforeAll(() => { ${quietly(`trace("OUT-1")`)} });

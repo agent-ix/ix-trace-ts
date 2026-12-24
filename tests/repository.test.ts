@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import ts from "typescript";
@@ -11,6 +11,7 @@ import {
   REPO,
   VITEST,
   configureJest,
+  declaredIds,
   fixtureEnv,
   hasTool,
   linkPackage,
@@ -121,7 +122,7 @@ describe("FR-004 traced repository", { timeout: 120_000 }, () => {
   const testCaseOnly = `it("shortens (AC-3)", () => { trace("TC-${"003"}"); });`;
 
   it.skipIf(!hasBoth)(
-    "TC-046 a criterion no test names, or only an unmatched test case id, is neither tagged nor bound",
+    "TC-046 a criterion no test names, or only an undeclared test case id, is neither tagged nor bound",
     async () => {
       trace("FR-004-AC-2");
       for (const [dir, code, warning] of [
@@ -140,6 +141,22 @@ describe("FR-004 traced repository", { timeout: 120_000 }, () => {
         });
         expect((await matrixStatus(dir))[ac(3)]).toBe("untagged");
       }
+    },
+  );
+
+  it.skipIf(!hasBoth)(
+    "TC-060 a declared test case id that no Verification cell names binds nothing and the record exits 0",
+    async () => {
+      trace("FR-004-AC-2");
+      const dir = repository("vitest", testCaseOnly);
+      writeFileSync(join(dir, "spec/tests.md"), testMatrix(`TC-${"003"}`));
+      await run("vitest", dir, "1");
+      expect(await recordEvidence(dir, "vitest 4.1.12")).toEqual({
+        code: 0,
+        bound: [ac(1), ac(2)],
+        warning: "",
+      });
+      expect((await matrixStatus(dir))[ac(3)]).toBe("untagged");
     },
   );
 
@@ -239,18 +256,34 @@ describe("FR-004 traced repository", { timeout: 120_000 }, () => {
   );
 
   it.skipIf(!hasQuire)(
-    "TC-059 every id a test of this repository names is a criterion or constraint",
+    "TC-059 every id a test of this repository names is declared in its specification",
     async () => {
       trace("FR-004-AC-7");
-      const obligations = new Set(Object.keys(await matrixStatus(REPO)));
+      const declared = await declaredIds(REPO);
       const ids = readdirSync(join(REPO, "tests"))
         .filter((name) => name.endsWith(".test.ts"))
         .flatMap((name) => tracedIds(join(REPO, "tests", name)));
       expect(ids.length).toBeGreaterThan(40);
-      expect(ids.filter((id) => !obligations.has(id))).toEqual([]);
+      expect(ids.filter((id) => !declared.has(id))).toEqual([]);
     },
   );
 });
+
+/** A Test Matrix document whose one row is the test case `id`. */
+const testMatrix = (id: string) => `---
+id: TM-001
+type: TestMatrix
+title: "Test Matrix"
+---
+
+# Test Matrix
+
+## Test Case Summary
+
+| Test ID | Title | Type | Priority | Traces To | Status |
+| --- | --- | --- | --- | --- | --- |
+| ${id} | Shortens | Unit | P1 | ${ac(3)} | ✅ |
+`;
 
 /** What quoin has stored of the one run recorded in `dir`. */
 function storedEvidence(dir: string) {

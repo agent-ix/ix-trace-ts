@@ -16,7 +16,7 @@ afterAll(() => rmSync(outside, { recursive: true, force: true }));
 
 describe("FR-002 package entries", { timeout: 60_000 }, () => {
   it("TC-020 the root loads where vitest cannot be resolved", async () => {
-    trace("FR-002-AC-7");
+    trace("FR-002-AC-7", "StR-002-VC-2");
     cpSync(join(REPO, "dist/index.js"), join(outside, "index.mjs"));
     const script = `
 let resolved = true;

@@ -442,7 +442,22 @@ export async function recordEvidence(
   const { code, stdout, stderr } = await status("quoin", args, { cwd: dir });
   // Nothing is printed when nothing was recorded.
   const { bound } = JSON.parse(stdout || '{"bound":[]}') as { bound: string[] };
-  return { code, bound: bound.sort(), warning: stderr.trim() };
+  const warning = stderr
+    .split("\n")
+    .filter((line) => !isSourceWarning(line))
+    .join("\n")
+    .trim();
+  return { code, bound: bound.sort(), warning };
+}
+
+/**
+ * Whether a line of quoin's stderr is only about source it did not read, such as the
+ * link by which a fixture holds the package. It says nothing about the recording.
+ */
+function isSourceWarning(line: string): boolean {
+  if (!line.startsWith("[{")) return false;
+  const diagnostics = JSON.parse(line) as { code: string }[];
+  return diagnostics.every(({ code }) => code === "source-warning");
 }
 
 /** Status of each criterion in the matrix quire computes for a project. */
@@ -461,6 +476,20 @@ export async function matrixStatus(
   const criterion = head.indexOf("criterion");
   const status = head.indexOf("status");
   return Object.fromEntries(rows.map((r) => [r[criterion], r[status]]));
+}
+
+/** The ids of the criteria, constraints and other rows a project's `spec/` declares. */
+export async function declaredIds(dir: string): Promise<Set<string>> {
+  const { stdout } = await exec(
+    "quire",
+    ["coverage", "--json", "--scope", dir],
+    { maxBuffer: MAX_BUFFER },
+  );
+  const { obligations, minted_targets } = JSON.parse(stdout) as Record<
+    "obligations" | "minted_targets",
+    { id: string }[]
+  >;
+  return new Set([...obligations, ...minted_targets].map(({ id }) => id));
 }
 
 /**
