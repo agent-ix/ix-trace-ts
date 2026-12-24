@@ -11,7 +11,7 @@ relationships:
 
 ## Story
 
-**As a** developer with a vitest suite whose tests call `trace(...)`
+**As a** developer with a vitest or jest suite whose tests call `trace(...)`
 **I want** one run of the suite to produce a result file naming the ids each test
 verifies
 **So that** `quoin evidence record` binds those ids to the outcome the run
@@ -26,7 +26,7 @@ the result by adding the reporter and an environment variable.
 
 ```ts
 it("adds", () => {
-  trace("FR-001-AC-1", "TC-041");
+  trace("FR-001-AC-1");
   expect(1 + 1).toBe(2);
 });
 ```
@@ -35,7 +35,7 @@ it("adds", () => {
 QUIRE_TRACE_EMIT=1 vitest run
 ```
 
-The `<testcase>` for `adds` carries `<property name="trace" value="FR-001-AC-1,TC-041"/>`
+The `<testcase>` for `adds` carries `<property name="trace" value="FR-001-AC-1"/>`
 and reports the same name the extractor reports for it.
 
 ## Constraints (Contextual)
@@ -45,9 +45,9 @@ throwing first) is recorded with the runner's outcome and no ids.
 
 ## Dependencies (Contextual)
 
-vitest, and `quoin evidence record` to consume the file.
+vitest or jest, and `quoin evidence record` to consume the file.
 
 ## Notes (Informative)
 
-Tests declared concurrent are unsupported: the call throws while emission is
-enabled.
+Concurrent tests each keep their own ids. A call whose test cannot be told fails the
+run.

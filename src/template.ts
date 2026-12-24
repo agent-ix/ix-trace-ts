@@ -1,7 +1,7 @@
 /** Why a title could not be read from source. */
 export class TemplateNotRecovered extends Error {}
 
-function offsetOf(source: string, line: number, column: number): number {
+export function offsetOf(source: string, line: number, column: number): number {
   let offset = 0;
   for (let l = 1; l < line; l++) {
     const next = source.indexOf("\n", offset);

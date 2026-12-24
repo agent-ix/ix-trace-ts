@@ -10,7 +10,7 @@ const median = (xs: number[]) =>
 it.skipIf(process.env.QUIRE_PERF_TESTS !== "1")(
   "TC-010 cost: 500 tagged tests add under 5% median wall-clock time",
   async () => {
-    trace("FR-001-AC-10", "TC-010");
+    trace("FR-001-AC-10");
     let body = header;
     for (let i = 0; i < 500; i++) {
       body += `it("t${i}", () => { trace("P-${i}"); let x = 0; for (let k = 0; k < 2e5; k++) x += k; expect(x).toBeGreaterThan(0); });\n`;

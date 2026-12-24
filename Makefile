@@ -18,6 +18,19 @@ build:
 test:
 	pnpm run test
 
+# The CI job's two steps: test, then record. The record step runs when the tests
+# fail, and the target then still fails. TEST_RUN and TEST_TOOL are overridable.
+TEST_RUN ?= pnpm exec vitest run
+TEST_TOOL ?= vitest $(shell node -p "require('vitest/package.json').version")
+
+.PHONY: test-evidence
+test-evidence:
+	@rm -f junit.xml; status=0; \
+	QUIRE_TRACE_EMIT=1 $(TEST_RUN) || status=$$?; \
+	quoin evidence record --suite SUITE-001 --tool "$(TEST_TOOL)" \
+		--adapter junit --results junit.xml || exit 1; \
+	exit $$status
+
 .PHONY: test-json
 test-json:
 	pnpm run test:json
@@ -121,6 +134,7 @@ help:
 	@echo "Common targets:"
 	@echo "  make build              - Build TypeScript"
 	@echo "  make test               - Run tests"
+	@echo "  make test-evidence      - Run tests and record their evidence"
 	@echo "  make lint               - Run linter"
 	@echo "  make format             - Format code"
 	@echo "  make clean              - Remove build artifacts"

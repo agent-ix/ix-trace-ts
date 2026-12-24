@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 import { afterAll, describe, expect, it } from "vitest";
 
@@ -9,16 +7,18 @@ import { trace } from "../src/vitest";
 import {
   REPO,
   SRC,
+  exec,
+  extractorSymbols,
   hasTool,
   header,
   makeProject,
   parseCases,
+  recordEvidence,
   removeProject,
   runSuite,
   runVitest,
 } from "./support/run";
 
-const exec = promisify(execFile);
 const projects: string[] = [];
 const project = (files: Record<string, string>) => {
   const dir = makeProject(files);
@@ -32,7 +32,7 @@ const hasQuoin = hasTool("quoin");
 
 describe("FR-001 trace helper and reporter", { timeout: 120_000 }, () => {
   it("TC-001 trace type-checks string ids and rejects a non-string", async () => {
-    trace("FR-001-AC-1", "TC-001");
+    trace("FR-001-AC-1");
     const dir = project({
       "ok.ts": `import { trace } from ${JSON.stringify(SRC.replace(/\.ts$/, ""))};
 trace("A-1", "B-2");
@@ -64,7 +64,7 @@ trace(1);
   });
 
   it("TC-002 emission off: helper records nothing, no trace property, results equal a no-package run, no runtime dependency", async () => {
-    trace("FR-001-AC-2", "TC-002");
+    trace("FR-001-AC-2");
     const files = {
       "a.test.ts": `${header}
 it("tagged", () => { trace("X-1"); });
@@ -89,7 +89,7 @@ it.skip("skipped", () => {});
   });
 
   it("TC-003 emission on: each distinct id once, uncalled test carries none", async () => {
-    trace("FR-001-AC-3", "TC-003");
+    trace("FR-001-AC-3");
     const run = await runSuite(
       {
         "a.test.ts": `${header}
@@ -111,7 +111,7 @@ it("none", () => {});
   });
 
   it("TC-004 emission on: ids are only trace arguments, none inferred from titles", async () => {
-    trace("FR-001-AC-4", "TC-004");
+    trace("FR-001-AC-4");
     const run = await runSuite(
       {
         "FR-009-AC-9.test.ts": `${header}
@@ -172,7 +172,7 @@ it.each([1])('quote\\'s %s', () => { trace("E-4"); });
   ];
 
   it("TC-005 symbols: bare titles, each template, name == classname, file", async () => {
-    trace("FR-001-AC-5", "TC-005");
+    trace("FR-001-AC-5");
     const run = await runSuite(symbolFixture, { emit: "1" });
     expect(run.code).toBe(0);
     expect(run.cases.map((c) => c.name)).toEqual(symbols);
@@ -186,28 +186,17 @@ it.each([1])('quote\\'s %s', () => { trace("E-4"); });
   it.skipIf(!hasQuire)(
     "TC-005 symbols equal what quire coverage --json reports",
     async () => {
-      trace("FR-001-AC-5", "TC-005");
+      trace("FR-001-AC-5");
       const dir = project(symbolFixture);
       const run = await runVitest(dir, { emit: "1" });
-      const { stdout } = await exec(
-        "quire",
-        ["coverage", "--json", "--scope", dir],
-        { maxBuffer: 64 * 1024 * 1024 },
+      expect(new Set(run.cases.map((c) => `${c.file}::${c.name}`))).toEqual(
+        await extractorSymbols(dir),
       );
-      const report = JSON.parse(stdout) as {
-        untracked_symbols: { path: string; symbol: string }[];
-      };
-      const key = (path: string, name: string) => `${path}::${name}`;
-      const extractor = new Set(
-        report.untracked_symbols.map((s) => key(s.path, s.symbol)),
-      );
-      const emitted = new Set(run.cases.map((c) => key(c.file, c.name)));
-      expect(emitted).toEqual(extractor);
     },
   );
 
   it("TC-006 modifier registrations report the registered title once with the runner's outcome", async () => {
-    trace("FR-001-AC-6", "TC-006");
+    trace("FR-001-AC-6");
     const run = await runSuite(
       {
         "a.test.ts": `${header}
@@ -236,7 +225,7 @@ it("not run under only", () => {});
   });
 
   it("TC-007 a test that calls trace then throws is fail with its ids", async () => {
-    trace("FR-001-AC-7", "TC-007");
+    trace("FR-001-AC-7");
     const run = await runSuite(
       {
         "a.test.ts": `${header}
@@ -257,8 +246,8 @@ it("throws first", () => { throw new Error("early"); trace("T-3"); });
     });
   });
 
-  it("TC-008 parallel files keep ids unmixed; trace() in a concurrent test throws", async () => {
-    trace("FR-001-AC-8", "TC-008");
+  it("TC-008 parallel files keep ids unmixed", async () => {
+    trace("FR-001-AC-8");
     const files: Record<string, string> = {};
     for (let f = 0; f < 6; f++) {
       let body = header;
@@ -273,28 +262,10 @@ it("throws first", () => { throw new Error("early"); trace("T-3"); });
       const [, f, t] = /f(\d)t(\d)/.exec(c.name)!;
       expect(c.trace).toEqual([`ID-${f}-${t}`]);
     }
-
-    const conc = await runSuite(
-      {
-        "c.test.ts": `${header}
-it.concurrent("direct", () => { trace("C-1"); });
-describe.concurrent("inherits", () => {
-  it("member", () => { trace("C-2"); });
-});
-`,
-      },
-      { emit: "1" },
-    );
-    expect(conc.cases).toHaveLength(2);
-    for (const c of conc.cases) {
-      expect(c.outcome).toBe("fail");
-      expect(c.trace).toEqual([]);
-      expect(c.body).toContain("called in a concurrent test");
-    }
   });
 
   it("TC-009 the reporter writes the result file during the run; no sidecar, no rewrite step", async () => {
-    trace("FR-001-AC-9", "TC-009");
+    trace("FR-001-AC-9");
     const dir = project({
       "a.test.ts": `${header}\nit("one", () => { trace("W-1"); });\n`,
     });
@@ -311,65 +282,31 @@ describe.concurrent("inherits", () => {
   it.skipIf(!hasQuoin)(
     "TC-011 end to end: quoin evidence record binds a passing run and binds nothing for a failing one",
     async () => {
-      trace("FR-001-AC-11", "TC-011");
+      trace("FR-001-AC-11");
       const record = async (assertion: string) => {
         const dir = project({
           "a.test.ts": `${header}\nit("verifies", () => { trace(["FR-001-AC", "1"].join("-")); ${assertion} });\n`,
         });
         await exec("cp", ["-r", join(REPO, "spec"), join(dir, "spec")]);
-        await exec("git", ["init", "-q"], { cwd: dir });
-        await exec(
-          "git",
-          [
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "x",
-          ],
-          { cwd: dir },
-        );
-        const { stdout: sha } = await exec("git", ["rev-parse", "HEAD"], {
-          cwd: dir,
-        });
         const run = await runVitest(dir, { emit: "1" });
-        const { stdout } = await exec(
-          "quoin",
-          [
-            "evidence",
-            "record",
-            "--suite",
-            "s",
-            "--commit",
-            sha.trim(),
-            "--tool",
-            "vitest",
-            "--results",
-            join(dir, "junit.xml"),
-            "--adapter",
-            "junit",
-            "--json",
-          ],
-          { cwd: dir },
-        );
-        return { run, outcome: JSON.parse(stdout) as { bound: string[] } };
+        return { run, evidence: await recordEvidence(dir, "vitest 4.1.12") };
       };
       const pass = await record("");
       expect(pass.run.cases[0].outcome).toBe("pass");
-      expect(pass.outcome.bound).toEqual(["FR-001-AC-1"]);
+      expect(pass.evidence).toEqual({
+        code: 0,
+        bound: ["FR-001-AC-1"],
+        warning: "",
+      });
       const fail = await record("expect(1).toBe(2);");
       expect(fail.run.cases[0].outcome).toBe("fail");
-      expect(fail.outcome.bound).toEqual([]);
+      expect(fail.evidence.bound).toEqual([]);
     },
     60_000,
   );
 
   it("TC-012 an each whose template cannot be recovered fails the run naming the test", async () => {
-    trace("FR-001-AC-12", "TC-012");
+    trace("FR-001-AC-12");
     for (const registration of [
       `const title = "held %s"; it.each([1])(title, () => {});`,
       `const n = "x"; it.each([1])("built " + n + " %s", () => {});`,
@@ -399,7 +336,7 @@ describe.concurrent("inherits", () => {
   });
 
   it("TC-013 emission off: configured reporter still writes the plain JUnit result", async () => {
-    trace("FR-001-AC-13", "TC-013");
+    trace("FR-001-AC-13");
     const files = {
       "a.test.ts": `${header}
 describe("d", () => {

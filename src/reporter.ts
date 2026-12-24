@@ -1,6 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
-import { hostname } from "node:os";
+import { dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import type {
   JUnitReporter,
@@ -10,37 +9,26 @@ import type {
   Vitest,
 } from "vitest/node";
 
-import { recoverTitle, TemplateNotRecovered } from "./template";
-import { emissionEnabled, TRACE_META_KEY } from "./trace";
+import { FAILURES_META_KEY } from "./attribution";
+import { emissionEnabled, isAttributionError } from "./emit";
+import {
+  type Row,
+  type Suite,
+  readSource,
+  relativePath,
+  removeJunit,
+  symbolOf,
+  writeJunit,
+} from "./junit";
+import { declaredIds } from "./trace";
+
+/** The setup file next to this module: `setup.ts` in source, `setup.js` built. */
+const here = fileURLToPath(import.meta.url);
+const SETUP_FILE = join(dirname(here), `setup${extname(here)}`);
 
 export interface TraceReporterOptions {
   /** Where the JUnit file is written; defaults to vitest's `outputFile` config. */
   outputFile?: string;
-}
-
-interface Row {
-  symbol: string;
-  file: string;
-  state: "passed" | "failed" | "skipped" | "pending";
-  seconds: number;
-  ids: string[];
-  errors: { message?: string; name?: string; stack?: string }[];
-}
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/[\0-\x08\v\f\x0E-\x1F\uFFFE\uFFFF]/g, "")
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function attrs(values: Record<string, string | number>): string {
-  return Object.entries(values)
-    .map(([key, value]) => `${key}="${escapeXml(String(value))}"`)
-    .join(" ");
 }
 
 /**
@@ -63,14 +51,36 @@ export class TraceReporter implements Reporter {
       await this.plain.onInit(ctx);
       return;
     }
+    this.removeOutput(ctx);
     // Workers read this to attach the registration location to each task.
     ctx.config.includeTaskLocation = true;
     for (const project of ctx.projects) {
       project.config.includeTaskLocation = true;
+      const { setupFiles, browser } = project.config;
+      // The setup file needs node:async_hooks, which a browser does not have.
+      if (!browser?.enabled && !setupFiles.includes(SETUP_FILE)) {
+        setupFiles.unshift(SETUP_FILE);
+      }
     }
   }
 
-  async onTestRunEnd(testModules: ReadonlyArray<TestModule>): Promise<void> {
+  /** In watch mode a run starts many times after one `onInit`. */
+  onTestRunStart(): void {
+    if (this.ctx && !this.plain) this.removeOutput(this.ctx);
+  }
+
+  private outputFile(ctx: Vitest): string | undefined {
+    return this.options.outputFile ?? configuredOutput(ctx);
+  }
+
+  private removeOutput(ctx: Vitest): void {
+    removeJunit(ctx.config.root, this.outputFile(ctx));
+  }
+
+  async onTestRunEnd(
+    testModules: ReadonlyArray<TestModule>,
+    unhandledErrors: ReadonlyArray<unknown>,
+  ): Promise<void> {
     const ctx = this.ctx;
     if (this.plain) {
       await this.plain.onTestRunEnd(testModules);
@@ -78,12 +88,17 @@ export class TraceReporter implements Reporter {
     }
     if (!ctx) return;
     const root = ctx.config.root;
-    const modules: { name: string; rows: Row[] }[] = [];
+    const suites: Suite[] = [];
     const failures: string[] = [];
+    const refused = new Set<string>();
     for (const mod of testModules) {
-      const file = relative(root, mod.moduleId).split("\\").join("/");
+      const file = relativePath(root, mod.moduleId);
       const source = readSource(mod.moduleId);
       const rows: Row[] = [];
+      for (const message of attributionFailures(mod)) {
+        refused.add(message);
+        failures.push(`ix-trace-ts: ${file}: ${message}`);
+      }
       for (const test of mod.children.allTests()) {
         try {
           rows.push(row(test, file, source));
@@ -93,76 +108,34 @@ export class TraceReporter implements Reporter {
           );
         }
       }
-      modules.push({ name: file, rows });
+      suites.push({ name: file, rows });
+    }
+    // Calls refused while no suite was running to carry them.
+    for (const { message } of unhandledErrors.filter(isAttributionError)) {
+      if (refused.has(message)) continue;
+      refused.add(message);
+      failures.push(`ix-trace-ts: ${message}`);
     }
     if (failures.length > 0) {
       for (const message of failures) ctx.logger.error(message);
       process.exitCode = 1;
       return;
     }
-    this.write(ctx, modules);
-  }
-
-  private write(ctx: Vitest, modules: { name: string; rows: Row[] }[]): void {
-    const lines: string[] = ['<?xml version="1.0" encoding="UTF-8" ?>'];
-    const all = modules.flatMap((m) => m.rows);
-    const failed = (rows: Row[]) =>
-      rows.filter((r) => r.state === "failed").length;
-    const time = (rows: Row[]) => rows.reduce((sum, r) => sum + r.seconds, 0);
-    lines.push(
-      `<testsuites ${attrs({ name: "vitest tests", tests: all.length, failures: failed(all), errors: 0, time: time(all) })}>`,
+    ctx.logger.log(
+      writeJunit("vitest tests", suites, root, this.outputFile(ctx)),
     );
-    for (const mod of modules) {
-      lines.push(
-        `    <testsuite ${attrs({
-          name: mod.name,
-          timestamp: new Date().toISOString(),
-          hostname: hostname(),
-          tests: mod.rows.length,
-          failures: failed(mod.rows),
-          errors: 0,
-          skipped: mod.rows.filter(
-            (r) => r.state === "skipped" || r.state === "pending",
-          ).length,
-          time: time(mod.rows),
-        })}>`,
-      );
-      for (const r of mod.rows) {
-        lines.push(
-          `        <testcase ${attrs({ classname: r.symbol, file: r.file, name: r.symbol, time: r.seconds })}>`,
-        );
-        if (r.ids.length > 0) {
-          lines.push(
-            `            <property ${attrs({ name: "trace", value: r.ids.join(",") })}/>`,
-          );
-        }
-        if (r.state === "skipped" || r.state === "pending") {
-          lines.push("            <skipped/>");
-        }
-        if (r.state === "failed") {
-          for (const e of r.errors) {
-            lines.push(
-              `            <failure ${attrs({ message: e.message ?? "", type: e.name ?? "Error" })}>${escapeXml(e.stack ?? e.message ?? "")}</failure>`,
-            );
-          }
-          if (r.errors.length === 0) lines.push("            <failure/>");
-        }
-        lines.push("        </testcase>");
-      }
-      lines.push("    </testsuite>");
-    }
-    lines.push("</testsuites>");
-    const text = `${lines.join("\n")}\n`;
-    const outputFile = this.options.outputFile ?? configuredOutput(ctx);
-    if (outputFile) {
-      const target = resolve(ctx.config.root, outputFile);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, text);
-      ctx.logger.log(`JUNIT report written to ${target}`);
-    } else {
-      ctx.logger.log(text);
-    }
   }
+}
+
+/** The `trace()` calls in a file that no test could be found for. */
+function attributionFailures(mod: TestModule): string[] {
+  const recorded = (mod.meta() as Record<string, unknown>)[FAILURES_META_KEY];
+  if (Array.isArray(recorded)) return recorded as string[];
+  // A call that stops the file from loading leaves only the file's error.
+  return mod
+    .errors()
+    .filter(isAttributionError)
+    .map(({ message }) => message);
 }
 
 function configuredOutput(ctx: Vitest): string | undefined {
@@ -173,50 +146,19 @@ function configuredOutput(ctx: Vitest): string | undefined {
   return typeof out === "string" ? out : out?.junit;
 }
 
-function readSource(path: string): string | undefined {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return undefined;
-  }
-}
-
 function row(test: TestCase, file: string, source: string | undefined): Row {
   const result = test.result();
   const diagnostic = test.diagnostic();
-  const ids = (test.meta() as Record<string, unknown>)[TRACE_META_KEY];
+  const { each } = (test as unknown as { task: { each?: boolean } }).task;
   return {
-    symbol: symbolOf(test, source),
+    symbol: symbolOf(test.name, !!each, test.location, source),
     file,
-    state: result.state,
+    outcome:
+      result.state === "passed" || result.state === "failed"
+        ? result.state
+        : "skipped",
     seconds: (diagnostic?.duration ?? 0) / 1000,
-    ids: Array.isArray(ids) ? [...new Set(ids as string[])] : [],
+    ids: declaredIds({ meta: test.meta() }),
     errors: "errors" in result && result.errors ? [...result.errors] : [],
   };
-}
-
-function symbolOf(test: TestCase, source: string | undefined): string {
-  const each = (test as unknown as { task: { each?: boolean } }).task.each;
-  const location = test.location;
-  if (!location || source === undefined) {
-    if (each) {
-      throw new TemplateNotRecovered(
-        "the registration location or source is unavailable",
-      );
-    }
-    return test.name;
-  }
-  try {
-    return recoverTitle(
-      source,
-      location.line,
-      location.column,
-      test.name,
-      !!each,
-    );
-  } catch (error) {
-    // A plain title held in a variable is the registered title itself.
-    if (each || !(error instanceof TemplateNotRecovered)) throw error;
-    return test.name;
-  }
 }
