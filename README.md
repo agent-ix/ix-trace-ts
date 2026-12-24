@@ -114,7 +114,7 @@ For jest, run `QUIRE_TRACE_EMIT=1 npx jest` and give `--tool "jest 30.5.2"`. The
 
 A failed run is recorded too, and binds nothing to a failed test. The job still ends as failed. In GitHub Actions, where the two are separate steps, give the record step `if: ${{ !cancelled() }}`. In this repository `make test-evidence` is the job.
 
-Name only the ids of acceptance criteria and constraints in `trace()`. Any other id, such as `TC-001`, makes `quoin evidence record` exit 1, unless a criterion's Verification cell names that test case. Quoin then binds the criterion through it.
+Name in `trace()` the acceptance criteria and constraints a test asserts. It may also name a test case or validation criterion that `spec/` declares. That backs its row in `quire coverage`, and binds a criterion only when the criterion's Verification cell names the test case. An id that `spec/` does not declare makes `quoin evidence record` exit 1.
 
 Without `QUIRE_TRACE_EMIT=1` nothing is bound and the record step fails.
 
