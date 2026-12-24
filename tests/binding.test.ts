@@ -82,7 +82,7 @@ describe("FR-002 static binding through quire", { timeout: 120_000 }, () => {
   it.skipIf(!runnable)(
     "TC-023 marked class, method, accessor and wrapped const bind implements through quire coverage",
     async () => {
-      trace("FR-002-AC-10");
+      trace("FR-002-AC-10", "StR-002-VC-1");
       const dir = project({
         "src/prod.ts": production(IMPORT),
         "src/prod.test.ts": `import { it } from "vitest";

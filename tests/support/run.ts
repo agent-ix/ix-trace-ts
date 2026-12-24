@@ -463,6 +463,20 @@ export async function matrixStatus(
   return Object.fromEntries(rows.map((r) => [r[criterion], r[status]]));
 }
 
+/** The ids of the criteria, constraints and other rows a project's `spec/` declares. */
+export async function declaredIds(dir: string): Promise<Set<string>> {
+  const { stdout } = await exec(
+    "quire",
+    ["coverage", "--json", "--scope", dir],
+    { maxBuffer: MAX_BUFFER },
+  );
+  const { obligations, minted_targets } = JSON.parse(stdout) as Record<
+    "obligations" | "minted_targets",
+    { id: string }[]
+  >;
+  return new Set([...obligations, ...minted_targets].map(({ id }) => id));
+}
+
 /**
  * A requirement document with one criterion per id given, verified by `Test`
  * unless `verification` gives its Verification cell.

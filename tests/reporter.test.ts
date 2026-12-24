@@ -282,7 +282,7 @@ it("throws first", () => { throw new Error("early"); trace("T-3"); });
   it.skipIf(!hasQuoin)(
     "TC-011 end to end: quoin evidence record binds a passing run and binds nothing for a failing one",
     async () => {
-      trace("FR-001-AC-11");
+      trace("FR-001-AC-11", "StR-001-VC-1", "StR-001-VC-2");
       const record = async (assertion: string) => {
         const dir = project({
           "a.test.ts": `${header}\nit("verifies", () => { trace(["FR-001-AC", "1"].join("-")); ${assertion} });\n`,
