@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   ci:
-    uses: agent-ix/nodejs-actions/.github/workflows/release.yml@main
+    uses: agent-ix/nodejs-actions/.github/workflows/release.yml@test/internal-npm-release
     with:
       # A tag push has no inputs, so it goes to the internal npm.
       registry: ${{ inputs.registry || 'internal' }}
